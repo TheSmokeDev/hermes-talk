@@ -207,6 +207,7 @@ fails the release if a declared module is missing from the wheel.
 | `talk_host.py` | The host adapter — agent lanes, steer/redirect/stop verbs |
 | `talk_runs.py` | Async-run registry with the durable history tail |
 | `talk_progress.py` | Bounded progress phases for background work |
+| `talk_blackboard.py` | Experimental per-call results blackboard with epochs, off by default |
 | `talk_steer.py` | The receipt ledger and both delivery-artifact watchers |
 | `talk_lifecycle.py` | subagent start/stop hooks → roster, ledger, announcements |
 | `talk_apiserver.py` | The api-server agent lane |

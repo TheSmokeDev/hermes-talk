@@ -33,6 +33,7 @@ try:
         talk_approvals,
         talk_audio,
         talk_auth,
+        talk_blackboard,
         talk_capabilities,
         talk_config,
         talk_core_realtime,
@@ -48,6 +49,7 @@ except ImportError:  # pragma: no cover - flat-module fallback (Hermes file-path
     import talk_approvals
     import talk_audio
     import talk_auth
+    import talk_blackboard
     import talk_capabilities
     import talk_config
     import talk_core_realtime
@@ -425,6 +427,31 @@ _TOOL_PAUSE_VOICE_INPUT: dict = {
 }
 
 
+_TOOL_READ_BLACKBOARD: dict = {
+    "type": "function",
+    "name": "read_blackboard",
+    "description": (
+        "Read this call's results board: what background work has reported, "
+        "newest last, with who wrote each entry and whether it is a draft, "
+        "verified or corrected, plus which runs are still thinking. Use before "
+        "answering from delegated work instead of guessing or describing the "
+        "wait. Only entries from the current epoch are shown: after the "
+        "operator interrupts you, results from work started earlier are "
+        "dropped. An empty board means nothing has landed yet."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "limit": {
+                "type": "integer",
+                "description": "How many current entries to return (1-12, default 8).",
+            },
+        },
+        "additionalProperties": False,
+    },
+}
+
+
 class TalkToolError(Exception):
     """Unknown tool name or otherwise malformed tool call."""
 
@@ -477,6 +504,10 @@ def default_talk_tools(*, pausable: bool = False) -> list[dict]:
     ]
     if pausable:
         tools.append(_TOOL_PAUSE_VOICE_INPUT)
+    # Experimental, off by default: with the toggle off the advertised list is
+    # exactly the one above, byte for byte.
+    if talk_blackboard.enabled():
+        tools.append(_TOOL_READ_BLACKBOARD)
     try:
         if talk_vault.available():
             tools.insert(1, _TOOL_SEARCH_VAULT)
@@ -764,6 +795,42 @@ def _handle_pause_voice_input(arguments: dict) -> str:
     return receipt
 
 
+def _handle_read_blackboard(arguments: dict) -> str:
+    if not talk_blackboard.enabled():
+        return "The lanes blackboard is off. It is an Experimental plugin setting."
+    owner = talk_runs.current_owner()
+    call_id = owner.get("talkSessionId") if owner else None
+    if not call_id:
+        return "No call is bound right now, so there is no blackboard to read."
+    try:
+        limit = int(arguments.get("limit") or talk_blackboard.DEFAULT_READ_LIMIT)
+    except (TypeError, ValueError):
+        limit = talk_blackboard.DEFAULT_READ_LIMIT
+    board = talk_blackboard.BOARD.read(call_id, limit)
+    if not board["entries"] and not board["lanes"]:
+        return f"The blackboard is empty for epoch {board['epoch']}: nothing has landed yet."
+    entries = [
+        {
+            "id": entry["id"],
+            "author": entry["author"],
+            "kind": entry["kind"],
+            "status": entry["status"],
+            "confidence": entry["confidence"],
+            "supersedes": entry["supersedes"],
+            "text": entry["text"],
+        }
+        for entry in board["entries"]
+    ]
+    # Drop the oldest entries rather than cutting the JSON mid-way: the
+    # executor truncates at MAX_OUTPUT_CHARS and a torn object reads as noise.
+    while True:
+        payload = {"epoch": board["epoch"], "entries": entries, "lanes": board["lanes"]}
+        text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        if len(text) <= MAX_OUTPUT_CHARS or not entries:
+            return text
+        entries = entries[1:]
+
+
 def _identity_summary() -> dict[str, int]:
     """Resolved identity sections as ``{NAME: char_count}``. Never content.
 
@@ -1034,6 +1101,7 @@ _HANDLERS = {
     "talk_status": _handle_talk_status,
     "talk_capabilities": _handle_talk_capabilities,
     "pause_voice_input": _handle_pause_voice_input,
+    "read_blackboard": _handle_read_blackboard,
 }
 for _phone_name in (
     "phone_prepare", "phone_call", "phone_status", "phone_cancel", "phone_kill_switch",

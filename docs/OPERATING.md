@@ -389,6 +389,9 @@ plugin settings. Ordinary Talk starts with the same defaults.
 - **Use saved Echo** starts off. To use a compatible Echo, turn it on, enter
   its local address, then run `hermes talk echo` when you want it. You can also
   run `hermes talk echo HOST` to choose an address for that launch.
+- **Lanes blackboard** starts off. Turn it on to give the voice a per-call
+  board of delegated results it can read with `read_blackboard`. See
+  `TALK_LANES_BLACKBOARD` below.
 
 On a dashboard with host-verified sign-in, that sign-in opens Talk. A server
 owner can explicitly require a separate Talk password with
@@ -402,6 +405,7 @@ owner can explicitly require a separate Talk password with
 | `TALK_VOICE` | `cedar` | **Fail-closed**: any id outside the known voice list refuses with the valid names rather than letting the API pick silently. |
 | `TALK_CALL_JOURNAL` | off | `1` or `on` keeps a **text-only** journal for dashboard or Desktop Realtime calls without a bound task. The Hermes host writes final utterances, interruptions, tool calls and results, errors and hang-up events to `$HERMES_HOME/state/talk-calls/<call_id>.jsonl`. Read it with `hermes talk journal`. A saved Call journal switch in Hermes Talk plugin settings takes precedence. |
 | `TALK_CALL_JOURNAL_DAYS` | `30` | Days a call journal is kept (1–3650). The host prunes older journals whenever a dashboard or Desktop call starts, even with the journal off; a malformed value skips pruning with a log line and refuses only a journaled call. |
+| `TALK_LANES_BLACKBOARD` | off | Experimental. `1` or `on` keeps an in-memory, per-call results blackboard: each delegated run's result is written as a versioned entry (author `run N`, status `draft`, kind `answer` or `error`), and the voice gets the read-only `read_blackboard` tool. A barge-in that cancels a response bumps the call's epoch; a result from a run dispatched before that bump is refused by the board (the run, its announcement and `check_work` are unchanged). Off advertises exactly the same tools as before and touches nothing. Wins over the saved *Experimental · Lanes blackboard* setting; a value that is not a switch refuses in `talk_config` and leaves the board off. |
 | `TALK_TRANSCRIPTION_LANGUAGES` | unset | Comma-separated ISO 639-1/639-3 codes the operator speaks, e.g. `fr` or `fr,en` (OpenAI lanes). One code rides the transcription `language` field; several are sent as `languages` only to `gpt-live-transcribe` models and otherwise left to automatic detection (put the hint in the prompt below). **Fail-closed**: a malformed code refuses at mint. Unset sends no hint — the payload is byte-identical to before the knob. |
 | `TALK_TRANSCRIPTION_PROMPT` | unset | One-line context for the input transcriber (≤ 1000 characters): vocabulary, names, "mostly French, sometimes English". A hint, never required output. `hermes talk doctor` reports its length, never its text. |
 | `TALK_REPLY_LANGUAGE` | unset | Language **name** the voice speaks to the operator in (`French`, `français`). Adds one sentence after the preamble; function-call arguments and delegation briefs stay unconstrained. Letters, spaces, apostrophes and hyphens only (≤ 40), so the value cannot become a second instruction channel. Unset keeps the prompt byte-identical. |
