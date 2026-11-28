@@ -248,3 +248,27 @@ def test_setup_model_and_voice_repairs_use_gemini_settings(monkeypatch):
     assert talk_setup._voice_changes(rows["voice"], lambda _: next(voices)) == [
         ("TALK_GEMINI_VOICE", "Puck", False)
     ]
+
+
+def test_gemini_extended_thinking_model_warns_that_tools_are_unsupported(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", KEY)
+    monkeypatch.setenv("TALK_GEMINI_MODEL", "gemini-3.8-live-extended-thinking")
+    report = talk_doctor.collect_report()
+    model = checks(report)["model"]
+    assert report["ok"]
+    assert model["status"] == "warn"
+    assert model["details"]["compatibility"] == "tools-unsupported"
+    assert "tool calls" in model["summary"]
+    assert any("gemini-3.8-live" in item for item in model["remediation"])
+
+
+def test_invalid_gemini_thinking_level_fails_doctor(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", KEY)
+    monkeypatch.setenv("TALK_GEMINI_THINKING_LEVEL", "turbo")
+    report = talk_doctor.collect_report()
+    provider = checks(report)["provider"]
+    assert not report["ok"]
+    assert provider["status"] == "fail"
+    assert provider["details"]["thinking_level"] == "turbo"
+    assert provider["details"]["thinking_level_valid"] is False
+    assert "TALK_GEMINI_THINKING_LEVEL" in " ".join(provider["remediation"])

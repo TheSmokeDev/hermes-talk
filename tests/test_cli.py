@@ -2365,3 +2365,286 @@ def test_invalid_talk_instructions_refuse_before_audio_and_release_host(
     assert refused == [talk_cli.STARTUP_REFUSAL_CONFIGURATION]
     assert closed == [True]
     assert "voice instructions could not be loaded" in capsys.readouterr().err
+
+
+def _announcement_session_harness(monkeypatch, *, server_driver, lane="cli", extra_setup=None):
+    """Run the real run_talk_session loop with a scripted server for #283/#226."""
+
+    class _Audio:
+        played_ms = 0
+        playback_pending = False
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+
+        def read_input_chunk(self):
+            return None
+
+        def queue_playback(self, _pcm):
+            pass
+
+        def drain_playback(self):
+            return None
+
+        def reset_played_ms(self):
+            pass
+
+    class _WS:
+        def __init__(self):
+            self.sent: list[dict] = []
+            self.incoming: asyncio.Queue = asyncio.Queue()
+            self.sent_event = asyncio.Event()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def send_json(self, message):
+            self.sent.append(message)
+            self.sent_event.set()
+            await asyncio.sleep(0)
+
+        def push(self, event: dict | None):
+            item = (
+                None
+                if event is None
+                else types.SimpleNamespace(type="text", data=json.dumps(event))
+            )
+            self.incoming.put_nowait(item)
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            item = await self.incoming.get()
+            if item is None:
+                raise StopAsyncIteration
+            return item
+
+    ws = _WS()
+    minted: list[dict] = []
+
+    class _ClientSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        def ws_connect(self, *_args, **_kwargs):
+            return ws
+
+    host = types.SimpleNamespace(
+        resolve_auth=lambda: types.SimpleNamespace(token="token", source="test"),
+        identity_sections=lambda: {},
+    )
+    monkeypatch.setattr(talk_cli, "ANNOUNCE_IDLE_POLL_S", 0.01)
+    monkeypatch.setattr(talk_cli.talk_host, "host", lambda: host)
+    monkeypatch.setattr(talk_cli.talk_apiserver, "warm_in_background", lambda: None)
+
+    def fake_mint(*_args, **kwargs):
+        minted.append(kwargs)
+        return types.SimpleNamespace(client_secret="ephemeral")
+
+    monkeypatch.setattr(talk_cli, "_mint_session", fake_mint)
+    monkeypatch.setattr(
+        talk_cli,
+        "_import_aiohttp",
+        lambda: types.SimpleNamespace(
+            ClientSession=_ClientSession,
+            WSMsgType=types.SimpleNamespace(TEXT="text"),
+        ),
+    )
+
+    real_pump = talk_cli.pump_announcements
+
+    async def driving_pump(queue, relay, session, send_batch, response_busy, on_starved=None):
+        pump_task = asyncio.create_task(
+            real_pump(queue, relay, session, send_batch, response_busy, on_starved)
+        )
+        try:
+            await server_driver(queue, ws)
+        finally:
+            pump_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await pump_task
+
+    import contextlib
+
+    monkeypatch.setattr(talk_cli, "pump_announcements", driving_pump)
+    if extra_setup is not None:
+        extra_setup()
+    code = asyncio.run(asyncio.wait_for(talk_cli.run_talk_session(audio=_Audio(), lane=lane), 4.0))
+    return code, ws.sent, minted
+
+
+def test_announcement_self_delete_waits_for_response_done(monkeypatch):
+    """#283: OpenAI GA deletes the item before generating if sent in the same batch."""
+
+    async def wait_sent(ws, count: int) -> None:
+        for _ in range(300):
+            if len(ws.sent) >= count:
+                return
+            await asyncio.sleep(0.01)
+        raise AssertionError(f"expected at least {count} messages, got {len(ws.sent)}")
+
+    async def driver(queue, ws):
+        await wait_sent(ws, 1)  # session.update
+        first = talk_cli.run_finished_commands(
+            {"runId": 1, "status": "done", "output": "no new notifications"}
+        )
+        second = talk_cli.run_finished_commands(
+            {"runId": 2, "status": "done", "output": "weather is sunny"}
+        )
+        queue.put_nowait(first)
+        queue.put_nowait(second)
+
+        # Announcement 1 sends create + response.create WITHOUT deleting yet.
+        await wait_sent(ws, 3)
+        await asyncio.sleep(0.04)
+        assert [m["type"] for m in ws.sent[1:]] == [
+            "conversation.item.create",
+            "response.create",
+        ]
+        assert ws.sent[2]["response"] == {"tool_choice": "none"}
+
+        # Response 1 starts and runs — item 1 stays alive and announcement 2 waits.
+        ws.push({"type": "response.created", "response": {"id": "resp-1"}})
+        await asyncio.sleep(0.04)
+        assert len(ws.sent) == 3
+
+        # Response 1 finishes -> item 1 deletes, then announcement 2 starts.
+        ws.push({"type": "response.done", "response": {"id": "resp-1", "status": "completed"}})
+        await wait_sent(ws, 6)
+        assert [m["type"] for m in ws.sent[3:6]] == [
+            "conversation.item.delete",
+            "conversation.item.create",
+            "response.create",
+        ]
+        assert ws.sent[3]["item_id"] == ws.sent[1]["item"]["id"]
+
+        ws.push({"type": "response.created", "response": {"id": "resp-2"}})
+        ws.push({"type": "response.done", "response": {"id": "resp-2", "status": "completed"}})
+        await wait_sent(ws, 7)
+        assert ws.sent[6] == {
+            "type": "conversation.item.delete",
+            "item_id": ws.sent[4]["item"]["id"],
+        }
+        ws.push(None)
+
+    code, sent, _minted = _announcement_session_harness(monkeypatch, server_driver=driver)
+    assert code == 0
+    assert [m["type"] for m in sent[1:]] == [
+        "conversation.item.create",
+        "response.create",
+        "conversation.item.delete",
+        "conversation.item.create",
+        "response.create",
+        "conversation.item.delete",
+    ]
+
+
+def test_announcement_self_delete_flushes_once_on_barge_in(monkeypatch):
+    """Barge-in deletes the temporary system item before the operator's next turn."""
+
+    async def wait_sent(ws, count: int) -> None:
+        for _ in range(300):
+            if len(ws.sent) >= count:
+                return
+            await asyncio.sleep(0.01)
+        raise AssertionError(f"expected at least {count} messages, got {len(ws.sent)}")
+
+    async def driver(queue, ws):
+        await wait_sent(ws, 1)
+        queue.put_nowait(
+            talk_cli.run_finished_commands({"runId": 9, "status": "done", "output": "report"})
+        )
+        await wait_sent(ws, 3)
+        ws.push({"type": "response.created", "response": {"id": "resp-barge"}})
+        ws.push({"type": "input_audio_buffer.speech_started", "item_id": "u-1"})
+        await wait_sent(ws, 5)  # response.cancel + conversation.item.delete
+        ws.push({"type": "response.done", "response": {"id": "resp-barge", "status": "cancelled"}})
+        await asyncio.sleep(0.04)
+        ws.push(None)
+
+    code, sent, _minted = _announcement_session_harness(monkeypatch, server_driver=driver)
+    assert code == 0
+    types_sent = [m["type"] for m in sent[1:]]
+    assert types_sent == [
+        "conversation.item.create",
+        "response.create",
+        "response.cancel",
+        "conversation.item.delete",
+    ]
+    assert sent[4]["item_id"] == sent[1]["item"]["id"]
+
+
+def test_announcement_self_delete_flushes_and_unblocks_on_non_terminal_error(monkeypatch):
+    """A rejected announcement response.create must clean up its item and not wedge the pump."""
+
+    async def wait_sent(ws, count: int) -> None:
+        for _ in range(300):
+            if len(ws.sent) >= count:
+                return
+            await asyncio.sleep(0.01)
+        raise AssertionError(f"expected at least {count} messages, got {len(ws.sent)}")
+
+    async def driver(queue, ws):
+        await wait_sent(ws, 1)
+        queue.put_nowait(
+            talk_cli.run_finished_commands({"runId": 11, "status": "done", "output": "first"})
+        )
+        queue.put_nowait(
+            talk_cli.run_finished_commands({"runId": 12, "status": "done", "output": "second"})
+        )
+        await wait_sent(ws, 3)
+        ws.push(
+            {"type": "error", "error": {"message": "Conversation already has an active response"}}
+        )
+        await wait_sent(ws, 6)  # delete first + create second + response.create second
+        ws.push({"type": "response.created", "response": {"id": "resp-2"}})
+        ws.push({"type": "response.done", "response": {"id": "resp-2", "status": "completed"}})
+        await wait_sent(ws, 7)
+        ws.push(None)
+
+    code, sent, _minted = _announcement_session_harness(monkeypatch, server_driver=driver)
+    assert code == 0
+    assert sent[3] == {"type": "conversation.item.delete", "item_id": sent[1]["item"]["id"]}
+    assert sent[6] == {"type": "conversation.item.delete", "item_id": sent[4]["item"]["id"]}
+
+
+@pytest.mark.parametrize(
+    ("lane", "env_value", "expected_wire"),
+    [
+        ("cli", None, {"type": "near_field"}),
+        ("echo", None, {"type": "far_field"}),
+        ("echo", "off", None),
+        ("cli", "far_field", {"type": "far_field"}),
+    ],
+)
+def test_session_selects_noise_reduction_per_lane_and_env(
+    monkeypatch, lane, env_value, expected_wire
+):
+    if env_value is None:
+        monkeypatch.delenv("TALK_NOISE_REDUCTION", raising=False)
+    else:
+        monkeypatch.setenv("TALK_NOISE_REDUCTION", env_value)
+
+    async def driver(_queue, ws):
+        for _ in range(300):
+            if ws.sent:
+                break
+            await asyncio.sleep(0.01)
+        ws.push(None)
+
+    code, sent, minted = _announcement_session_harness(monkeypatch, server_driver=driver, lane=lane)
+    assert code == 0
+    assert sent[0]["type"] == "session.update"
+    assert sent[0]["session"]["audio"]["input"]["noise_reduction"] == expected_wire
+    expected_mode = env_value or ("far_field" if lane == "echo" else "near_field")
+    assert minted[0]["noise_reduction"] == expected_mode
