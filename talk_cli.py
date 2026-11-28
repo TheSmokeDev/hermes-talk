@@ -33,7 +33,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 
@@ -193,12 +193,13 @@ def _announcement_commands(
     - The announcement response is created with ``tool_choice: "none"``, so
       relaying a result can never directly emit a tool call.
     - The item DELETES ITSELF: a client-minted item id and a trailing
-      ``conversation.item.delete`` ride the same batch, so the raw report
-      exists for exactly one tools-disabled response and never persists
-      into later tool-enabled turns with system-level priority. (The
-      response snapshots conversation state at creation; the delete only
-      shapes what FUTURE turns see — a server that raced it would merely
-      thin the announcement, never widen the injection window.)
+      ``conversation.item.delete`` describe the self-deleting lifecycle, so the
+      raw report exists for one tools-disabled response and never persists into
+      later tool-enabled turns with system-level priority. On the live session
+      wire, :func:`run_talk_session` holds that trailing ``RemoveContext``
+      until the announcement response finishes (or is interrupted/rejected),
+      because OpenAI GA applies a same-batch delete before generating the
+      response (#283).
     """
 
     item_id = f"talkann{uuid.uuid4().hex[:20]}"
@@ -219,6 +220,28 @@ def _announcement_commands(
         talk_realtime.StartResponse(allow_tools=False),
         talk_realtime.RemoveContext(item_id=item_id),
     ]
+
+
+def _split_announcement_deletes(
+    commands: Sequence[talk_realtime.RealtimeCommand],
+) -> tuple[
+    tuple[talk_realtime.RealtimeCommand, ...],
+    tuple[talk_realtime.RemoveContext, ...],
+]:
+    """Hold trailing announcement self-deletes until after the response (#283)."""
+
+    seen_start = False
+    immediate: list[talk_realtime.RealtimeCommand] = []
+    deferred: list[talk_realtime.RemoveContext] = []
+    for command in commands:
+        if isinstance(command, talk_realtime.StartResponse):
+            seen_start = True
+            immediate.append(command)
+        elif seen_start and isinstance(command, talk_realtime.RemoveContext):
+            deferred.append(command)
+        else:
+            immediate.append(command)
+    return tuple(immediate), tuple(deferred)
 
 
 def _announcement_messages(headline: str, report: str) -> list[dict]:
@@ -1282,6 +1305,7 @@ def _mint_session(
     text_output: bool = False,
     automatic_response: bool = True,
     turn_detection=None,
+    noise_reduction: str | None = None,
 ) -> talk_wire.TalkSessionDescriptor:
     """Mint the ephemeral session, translating a 401 into its remediation.
 
@@ -1300,6 +1324,7 @@ def _mint_session(
             text_output=text_output,
             automatic_response=automatic_response,
             turn_detection=turn_detection or talk_config.turn_detection("openai"),
+            noise_reduction=noise_reduction,
         )
     except talk_wire.TalkUpstreamError as exc:
         if "(401)" in str(exc):
@@ -1416,6 +1441,7 @@ def resolve_provider_lane() -> ProviderLane:
             voice=talk_config.talk_local_voice(),
         )
     if provider == "gemini":
+        talk_config.talk_gemini_thinking_level()
         return ProviderLane(
             provider=provider,
             auth=_gemini_auth(),
@@ -1491,6 +1517,7 @@ def _realtime_session(
             text_output=setup.text_output,
             automatic_response=setup.automatic_response,
             turn_detection=setup.turn_detection,
+            noise_reduction=setup.noise_reduction,
         ),
     )
 
@@ -1627,6 +1654,12 @@ async def run_talk_session(
         model = lane_pick.model
         voice = lane_pick.voice
         turn_detection = talk_config.turn_detection(provider)
+        noise_reduction = (
+            talk_config.noise_reduction(lane=lane) if provider == "openai" else None
+        )
+        thinking_level = (
+            talk_config.talk_gemini_thinking_level() if provider == "gemini" else None
+        )
         # Cascade voice mode: the provider thinks in text, ElevenLabs speaks.
         # Resolved HERE, next to the provider pick, so every fail-closed knob
         # (mode, TTS provider, key, voice id) refuses before a single secret
@@ -1752,6 +1785,8 @@ async def run_talk_session(
         automatic_response=authorization_ledger is None,
         turn_detection=turn_detection,
         text_output=voice_mode == "cascade",
+        noise_reduction=noise_reduction,
+        thinking_level=thinking_level,
     )
     pending: list[talk_realtime.RealtimeCommand] = []
     watchers: list[asyncio.Task] = []
@@ -1880,6 +1915,7 @@ async def run_talk_session(
     try:
         send_lock = asyncio.Lock()
         continuation_pending = False
+        deferred_announcement_deletes: list[talk_realtime.RemoveContext] = []
         packet_lane = SpeakerPacketLane()
         if cascade is not None:
             cascade.start()
@@ -1891,14 +1927,21 @@ async def run_talk_session(
                 watched.add(run_id)
                 watchers.append(asyncio.create_task(watch_run(run_id)))
 
-        async def send_outgoing(outgoing, *, is_announcement: bool = False) -> bool:
+        async def send_outgoing(
+            outgoing,
+            *,
+            is_announcement: bool = False,
+            flush_announcement_deletes: bool = False,
+        ) -> bool:
             """Serialize every provider write; keep multi-command batches contiguous.
 
             False means an announcement reached the front of the lock while a
             response was open or about to be (``relay.response_active``), a
             ``StartResponse`` was sent but not yet confirmed
-            (``continuation_pending``), or the speaker had not finished the
-            previous answer (``speaker_busy``), so it was not written. The
+            (``continuation_pending``), a previous announcement's temporary
+            system item had not yet been deleted
+            (``deferred_announcement_deletes``), or the speaker had not finished
+            the previous answer (``speaker_busy``), so it was not written. The
             caller defers it instead of speaking over the model, racing an
             in-flight continuation, or overlapping audio at the speaker.
 
@@ -1914,15 +1957,39 @@ async def run_talk_session(
                 # for this lock, and a response can start while it waits there.
                 # Re-check at the point the write actually happens.
                 if is_announcement and (
-                    relay.response_active or continuation_pending or speaker_busy()
+                    relay.response_active
+                    or continuation_pending
+                    or speaker_busy()
+                    or bool(deferred_announcement_deletes)
                 ):
                     return False
+                if is_announcement:
+                    commands, deferred = _split_announcement_deletes(commands)
+                else:
+                    deferred = ()
+                starts_turn = any(
+                    isinstance(
+                        command,
+                        (talk_realtime.StartResponse, talk_realtime.SubmitToolResult),
+                    )
+                    for command in commands
+                )
+                if deferred_announcement_deletes and (
+                    flush_announcement_deletes or (not is_announcement and starts_turn)
+                ):
+                    if starts_turn:
+                        commands = (*deferred_announcement_deletes, *commands)
+                    else:
+                        commands = (*commands, *deferred_announcement_deletes)
+                    deferred_announcement_deletes.clear()
                 if any(
                     isinstance(command, talk_realtime.StartResponse)
                     for command in commands
                 ):
                     continuation_pending = True
                 await session.send(commands)
+                if deferred:
+                    deferred_announcement_deletes.extend(deferred)
             start_watchers(commands)
             return True
 
@@ -2145,7 +2212,28 @@ async def run_talk_session(
                 if pending:
                     outgoing = [*outgoing, *pending]
                     pending.clear()
-                await send_outgoing(outgoing)
+                announcement_error = (
+                    isinstance(event, talk_realtime.ProviderFailure)
+                    and not event.terminal
+                    and not relay.response_active
+                    and bool(deferred_announcement_deletes)
+                )
+                if announcement_error:
+                    continuation_pending = False
+                flush_deletes = (
+                    isinstance(
+                        event,
+                        (
+                            talk_realtime.ResponseFinished,
+                            talk_realtime.SpeechStarted,
+                            talk_realtime.InputAudioCommitted,
+                        ),
+                    )
+                    or announcement_error
+                )
+                await send_outgoing(
+                    outgoing, flush_announcement_deletes=flush_deletes
+                )
                 if relay.last_audio_item_id != spoken_item:
                     spoken_item = relay.last_audio_item_id
                     audio.reset_played_ms()
@@ -2307,6 +2395,7 @@ async def run_talk_session(
                     or continuation_pending
                     or bool(tool_coordinator.outputs)
                     or speaker_busy()
+                    or bool(deferred_announcement_deletes)
                 ),
                 lambda waited: on_error(
                     f"an update has been waiting {waited:.0f}s for a safe opening"
@@ -2916,6 +3005,16 @@ async def run_native_talk_session(
                     tools=_tool_definitions(attached["tools"]),
                     automatic_response=pick.provider == "gemini", task_continuity=True,
                     turn_detection=turn_detection,
+                    noise_reduction=(
+                        talk_config.noise_reduction(lane=lane)
+                        if pick.provider == "openai"
+                        else None
+                    ),
+                    thinking_level=(
+                        talk_config.talk_gemini_thinking_level()
+                        if pick.provider == "gemini"
+                        else None
+                    ),
                 )
                 provider_session = (session_factory(pick.auth) if session_factory else
                     _realtime_session(pick.auth, provider=pick.provider,

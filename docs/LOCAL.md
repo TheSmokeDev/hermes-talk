@@ -83,7 +83,9 @@ speech-to-speech there behind TLS and set `TALK_LOCAL_URL=wss://…`.
 
 The session update drops the OpenAI-hosted ids a local server cannot resolve
 (the `gpt-4o-transcribe` input transcription model and OpenAI noise
-reduction); the server runs its own STT.
+reduction), and declares 24 kHz PCM (`audio/pcm`, rate `24000`) on both input
+and output so servers whose pipeline defaults to 16 kHz resample cleanly; the
+server runs its own STT.
 
 `hermes talk doctor` reports the lane offline: URL policy, key presence, model
 and voice. It never requires OpenAI credentials when `local` is selected.
@@ -116,5 +118,14 @@ backend currently fails on Transformers 5.x (`MimiConfig` has no
   dashboard and Desktop surfaces do not use it.
 - speech-to-speech serves one session per pipeline by default (`--num_pipelines`);
   an extra socket is refused with close code 1008.
-- Tool-calling quality is the LLM's. Run the bundled multi-turn check before
-  trusting a new model with real work.
+- With speech-to-speech 1.1.0, mid-conversation `system` items (used for
+  background-run announcements) are hoisted into the leading system prompt
+  rather than kept at the end of the chat history
+  ([huggingface/speech-to-speech#870](https://github.com/huggingface/speech-to-speech/issues/870),
+  [#282](https://github.com/TheSmokeDev/hermes-talk/issues/282)). On backends
+  that treat a trailing assistant turn as prefill (such as `llama.cpp`), the
+  model may repeat its previous sentence instead of announcing the finished
+  result; asking for status explicitly (`check_work`) still returns the result.
+- Tool-calling quality is the LLM's. Test a new model with
+  `TALK_PROVIDER=local hermes talk check` and a few real tool turns (delegate,
+  status, stop, small talk) before trusting it with real work.

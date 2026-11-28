@@ -178,7 +178,7 @@ value refuses to start. Grok supports all 28 documented built-in voices through
 | Discord voice channel | `/voice join`, then `/talk join [TARGET]` |
 | Dashboard **Talk** tab | `hermes dashboard`, open the tab, press the voice button |
 | Desktop **Talk** button | open a conversation, **Talk**, **Start talking**; works on stock Desktop, with a floating window on the Talk-enabled build ([host lanes](docs/DESKTOP.md)) |
-| Amazon Echo (experimental) | `hermes talk echo HOST` with [echo-dot-assist](https://github.com/Gamer92000/echo-dot-assist)'s hassmic in Wyoming mode; each wake word starts a session. Not yet confirmed on physical Echo hardware ([setup](docs/OPERATING.md#amazon-echo--hassmic-over-wyoming)) |
+| Amazon Echo | `hermes talk echo HOST` with [echo-dot-assist](https://github.com/Gamer92000/echo-dot-assist)'s hassmic in Wyoming mode; each wake word starts a session. Confirmed on physical Echo hardware ([setup](docs/OPERATING.md#amazon-echo--hassmic-over-wyoming)) |
 
 ## Optional native Phone mode
 

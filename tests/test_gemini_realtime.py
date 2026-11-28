@@ -1608,6 +1608,7 @@ def test_task_mode_refuses_system_changes_and_isolated_response_before_wire_send
 @pytest.mark.parametrize("model", [
     "gemini-2.5-flash-native-audio-latest", "models/gemini-2.5-flash-native-audio-preview-12-2025",
     "gemini-3.1-flash-live-preview",
+    "gemini-3.8-live",
 ])
 @pytest.mark.parametrize("kind", ["context", "message"])
 def test_task_context_uses_documented_model_transport_and_preserves_verified_data(model, kind):
@@ -2025,3 +2026,37 @@ def test_gemini_native_controller_and_durable_coordinator_preserve_action_author
             await http.aclose()
 
     asyncio.run(scenario())
+
+
+def test_setup_message_sends_thinking_level_for_explicit_knob_and_extended_thinking(
+    clean_provider_env,
+):
+    import talk_config
+
+    for regular_model in ("gemini-3.1-flash-live-preview", "gemini-3.8-live"):
+        setup = rt.SessionSetup(model=regular_model, voice="Puck", instructions="be brief")
+        msg = gemini_rt.build_setup_message(setup)["setup"]
+        assert "thinkingConfig" not in msg["generationConfig"]
+
+    ext_default = rt.SessionSetup(
+        model="gemini-3.8-live-extended-thinking", voice="Puck", instructions="be brief"
+    )
+    ext_msg = gemini_rt.build_setup_message(ext_default)["setup"]
+    assert ext_msg["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+
+    ext_high = rt.SessionSetup(
+        model="gemini-3.8-live-extended-thinking",
+        voice="Puck",
+        instructions="be brief",
+        thinking_level="high",
+    )
+    assert gemini_rt.build_setup_message(ext_high)["setup"]["generationConfig"][
+        "thinkingConfig"
+    ] == {"thinkingLevel": "high"}
+
+    clean_provider_env.setenv("TALK_GEMINI_THINKING_LEVEL", "HIGH")
+    assert talk_config.talk_gemini_thinking_level() == "high"
+
+    clean_provider_env.setenv("TALK_GEMINI_THINKING_LEVEL", "extreme")
+    with pytest.raises(talk_config.TalkConfigError, match="TALK_GEMINI_THINKING_LEVEL"):
+        talk_config.talk_gemini_thinking_level()

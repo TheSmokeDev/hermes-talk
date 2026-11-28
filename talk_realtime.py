@@ -137,6 +137,8 @@ class SessionSetup:
     text_output: bool = False
     turn_detection: RealtimeTurnDetection = RealtimeTurnDetection()
     task_continuity: bool = False
+    noise_reduction: str | None = None
+    thinking_level: str | None = None
 
     def __post_init__(self) -> None:
         _identifier(self.model, "model")
@@ -144,6 +146,19 @@ class SessionSetup:
         object.__setattr__(self, "tools", tuple(self.tools))
         if not isinstance(self.turn_detection, RealtimeTurnDetection):
             raise TypeError("turn_detection must be RealtimeTurnDetection")
+        if self.noise_reduction is not None and self.noise_reduction not in {
+            "near_field",
+            "far_field",
+            "off",
+        }:
+            raise ValueError("noise_reduction must be None, near_field, far_field, or off")
+        if self.thinking_level is not None and self.thinking_level not in {
+            "minimal",
+            "low",
+            "medium",
+            "high",
+        }:
+            raise ValueError("thinking_level must be None, minimal, low, medium, or high")
 
 
 class RealtimeEvent:

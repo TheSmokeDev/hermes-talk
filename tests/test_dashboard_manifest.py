@@ -157,6 +157,8 @@ def test_experimental_settings_ship_off_and_on_auto(config_schema):
 
     assert config_schema["journal_enabled"]["default"] is False
     assert config_schema["echo_enabled"]["default"] is False
+    assert config_schema["echo_enabled"]["label"] == "Use saved Echo"
+    assert config_schema["echo_address"]["label"] == "Echo address"
     hold = config_schema["echo_gate_hold_ms"]
     assert hold["type"] == "int" and hold["default"] == 0
     assert hold["label"].startswith("Experimental · ")

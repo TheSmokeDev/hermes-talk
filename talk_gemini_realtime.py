@@ -92,8 +92,8 @@ operator input. A model proposal never directly executes a tool. Retractions
 retire the batch, and results return through the original toolResponse IDs.
 Canonical history and commentary are synthetic reference data, never operator
 input. Gemini 2.5 accepts incremental clientContent (history turnComplete=false,
-commentary true); Gemini 3.1 requires realtimeInput.text after setup and offers
-no silent-update switch. The native controller gates these appends on quiet
+commentary true); Gemini 3.1 and 3.8 require realtimeInput.text after setup and
+offer no silent-update switch. The native controller gates these appends on quiet
 playback/input and fences their transcripts and proposals from task authority.
 Neither path isolates a conversation or changes its system instruction.
 Reference: https://ai.google.dev/gemini-api/docs/live-api/capabilities
@@ -225,6 +225,12 @@ def _validate_turn_detection(setup: rt.SessionSetup) -> None:
         )
 
 
+def _is_extended_thinking_model(model: str) -> bool:
+    """Whether ``model`` requires an explicit ``thinkingConfig.thinkingLevel`` (#280)."""
+
+    return "extended-thinking" in model.strip().removeprefix("models/").lower()
+
+
 def build_setup_message(setup: rt.SessionSetup) -> dict[str, Any]:
     """Map neutral setup to the Live ``setup`` message.
 
@@ -236,14 +242,21 @@ def build_setup_message(setup: rt.SessionSetup) -> dict[str, Any]:
     """
     _validate_turn_detection(setup)
 
+    generation_config: dict[str, Any] = {
+        "responseModalities": ["AUDIO"],
+        "speechConfig": {
+            "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": setup.voice}}
+        },
+    }
+    thinking_level = setup.thinking_level
+    if thinking_level is None and _is_extended_thinking_model(setup.model):
+        thinking_level = "low"
+    if thinking_level is not None:
+        generation_config["thinkingConfig"] = {"thinkingLevel": thinking_level}
+
     payload: dict[str, Any] = {
         "model": _wire_model(setup.model),
-        "generationConfig": {
-            "responseModalities": ["AUDIO"],
-            "speechConfig": {
-                "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": setup.voice}}
-            },
-        },
+        "generationConfig": generation_config,
         "systemInstruction": {"parts": [{"text": setup.instructions}]},
         "outputAudioTranscription": {},
         "inputAudioTranscription": {},
@@ -560,7 +573,7 @@ class GeminiRealtimeSession:
         model = setup.model.removeprefix("models/")
         if model.startswith(("gemini-2.5-", "gemini-live-2.5-")):
             self._live_context_transport = "clientContent"
-        elif model.startswith("gemini-3.1-"):
+        elif model.startswith(("gemini-3.1-", "gemini-3.8-")):
             self._live_context_transport = "realtimeInput"
         self.supports_live_context = (
             self.uses_client_delegation and self._live_context_transport is not None
