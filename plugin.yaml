@@ -58,7 +58,7 @@ config_schema:
     type: bool
     default: false
     label: "Experimental · Lanes blackboard"
-    description: Keep a per-call board of background results that the voice can read with one tool. Interrupting the voice cancels results from work started before the interruption. Off keeps today's tools and behavior.
+    description: Keep a per-call context board of the few conclusions that matter, which the voice can read with one tool. Unconfirmed drafts stay off it, and interrupting the voice cancels results from work started before the interruption. Off keeps today's tools and behavior.
   cascade_tts:
     type: str
     choices: [elevenlabs, openai]

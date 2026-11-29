@@ -431,22 +431,18 @@ _TOOL_READ_BLACKBOARD: dict = {
     "type": "function",
     "name": "read_blackboard",
     "description": (
-        "Read this call's results board: what background work has reported, "
-        "newest last, with who wrote each entry and whether it is a draft, "
-        "verified or corrected, plus which runs are still thinking. Use before "
-        "answering from delegated work instead of guessing or describing the "
-        "wait. Only entries from the current epoch are shown: after the "
-        "operator interrupts you, results from work started earlier are "
-        "dropped. An empty board means nothing has landed yet."
+        "Read this call's context board: the few conclusions that matter now, "
+        "each a claim with a confidence and the runs that back it, plus one "
+        "line of what is still being worked on. Use before answering from "
+        "delegated work instead of guessing or describing the wait. Say only "
+        "the cards listed in new_since_last_read; skip ones you already said. "
+        "If interrupt is true a card you already said was corrected: say so "
+        "now. needs_you cards wait on the operator. An empty board means "
+        "nothing has landed yet."
     ),
     "parameters": {
         "type": "object",
-        "properties": {
-            "limit": {
-                "type": "integer",
-                "description": "How many current entries to return (1-12, default 8).",
-            },
-        },
+        "properties": {},
         "additionalProperties": False,
     },
 }
@@ -795,40 +791,20 @@ def _handle_pause_voice_input(arguments: dict) -> str:
     return receipt
 
 
-def _handle_read_blackboard(arguments: dict) -> str:
+def _handle_read_blackboard(_arguments: dict) -> str:
     if not talk_blackboard.enabled():
         return "The lanes blackboard is off. It is an Experimental plugin setting."
     owner = talk_runs.current_owner()
     call_id = owner.get("talkSessionId") if owner else None
     if not call_id:
         return "No call is bound right now, so there is no blackboard to read."
-    try:
-        limit = int(arguments.get("limit") or talk_blackboard.DEFAULT_READ_LIMIT)
-    except (TypeError, ValueError):
-        limit = talk_blackboard.DEFAULT_READ_LIMIT
-    board = talk_blackboard.BOARD.read(call_id, limit)
-    if not board["entries"] and not board["lanes"]:
-        return f"The blackboard is empty for epoch {board['epoch']}: nothing has landed yet."
-    entries = [
-        {
-            "id": entry["id"],
-            "author": entry["author"],
-            "kind": entry["kind"],
-            "status": entry["status"],
-            "confidence": entry["confidence"],
-            "supersedes": entry["supersedes"],
-            "text": entry["text"],
-        }
-        for entry in board["entries"]
-    ]
-    # Drop the oldest entries rather than cutting the JSON mid-way: the
-    # executor truncates at MAX_OUTPUT_CHARS and a torn object reads as noise.
-    while True:
-        payload = {"epoch": board["epoch"], "entries": entries, "lanes": board["lanes"]}
-        text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        if len(text) <= MAX_OUTPUT_CHARS or not entries:
-            return text
-        entries = entries[1:]
+    # Reading is hearing: the board marks the cards it returns as heard, and
+    # drops the lowest-ranked ones rather than tearing the JSON at the cap.
+    board = talk_blackboard.BOARD.read(call_id, max_chars=MAX_OUTPUT_CHARS)
+    if not board["cards"] and not board["open"]:
+        epoch = talk_blackboard.BOARD.epoch(call_id)
+        return f"The blackboard is empty for epoch {epoch}: nothing has landed yet."
+    return json.dumps(board, ensure_ascii=False, separators=(",", ":"))
 
 
 def _identity_summary() -> dict[str, int]:

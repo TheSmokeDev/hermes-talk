@@ -76,6 +76,16 @@ def _bump_blackboard_epoch() -> None:
         pass
 
 
+def _note_user_turn(text: str) -> None:
+    """Tell the Experimental blackboard what the operator just said (topic, question)."""
+
+    try:
+        owner = talk_runs.current_owner()
+        talk_blackboard.on_user_turn(owner.get("talkSessionId") if owner else None, text)
+    except Exception:  # noqa: BLE001 - an experimental board must not break a transcript
+        pass
+
+
 def _event_response_id(event: dict) -> str | None:
     """The response id an audio or transcript delta carries, if any."""
 
@@ -476,6 +486,7 @@ class RealtimeRelay:
         elif isinstance(event, rt.Transcript):
             if event.provenance is rt.TranscriptProvenance.INPUT_AUDIO:
                 if event.final and event.text.strip():
+                    _note_user_turn(event.text.strip())
                     self.on_transcript_turn(rt.TranscriptRole.USER.value, event.text.strip())
             elif not self._belongs_to_active(event.response_id):
                 pass  # interrupted text, arriving after its response was settled
@@ -627,6 +638,7 @@ class RealtimeRelay:
     def _on_input_transcript_done(self, event: dict) -> list[dict]:
         transcript = event.get("transcript")
         if isinstance(transcript, str) and transcript.strip():
+            _note_user_turn(transcript.strip())
             self.on_transcript_turn("user", transcript.strip())
         return []
 

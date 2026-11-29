@@ -395,7 +395,9 @@ def detach_owner() -> None:
 
     global _OWNER
     with _OWNER_LOCK:
-        _OWNER = None
+        gone, _OWNER = _OWNER, None
+    if gone is not None:  # the call ended: its context board goes with it
+        _blackboard_hook(talk_blackboard.note_call_end, gone.get("talkSessionId"))
 
 
 def current_owner() -> dict | None:
@@ -772,7 +774,7 @@ def start_run(
         _evict_locked()
     # Experimental lanes blackboard: remember the epoch this run was dispatched
     # under BEFORE its worker can finish. A no-op while the toggle is off.
-    _blackboard_hook(talk_blackboard.note_dispatch, ticket.get("talkSessionId"), run_id)
+    _blackboard_hook(talk_blackboard.note_dispatch, ticket.get("talkSessionId"), run_id, label)
     context = copy_context()
     thread = threading.Thread(
         target=context.run,

@@ -15,14 +15,18 @@ named rather than smoothed.
 
 ### Added
 - **Experimental · Lanes blackboard** (`TALK_LANES_BLACKBOARD`), off by
-  default. A per-call, in-memory results board with epochs: delegated run
-  results are written as versioned entries (draft / verified / corrected; a
-  correction supersedes and keeps history), and the voice reads them with the
-  new read-only `read_blackboard` tool. A barge-in that cancels a response
-  bumps the call's epoch, and a result from work dispatched before it is
-  refused by the board. Off advertises the same tools and changes nothing.
-  First piece of the lanes design from discussion #237. Contributed by
-  Kevin Rajan (@kvnloo).
+  default. A per-call, in-memory context board of the few conclusions that
+  matter, not a log: delegated results attach as evidence to a slot (one per
+  task label), and each slot shows one card with a claim, confidence and the
+  runs that back it. Drafts stay off the board until verified or two
+  different runs agree; at most 5 cards, ranked by relevance, then
+  needs-you, then confidence. The voice reads it with the new read-only
+  `read_blackboard` tool, which marks what it returns as heard and sets
+  `interrupt` only when an already-spoken card was corrected. A barge-in that
+  cancels a response bumps the call's epoch, and a result from work
+  dispatched before it is refused. Off advertises the same tools and changes
+  nothing. First piece of the lanes design from discussion #237. Contributed
+  by Kevin Rajan (@kvnloo).
 
 ### Fixed
 - The local lane now declares 24 kHz PCM for input and output in its session
