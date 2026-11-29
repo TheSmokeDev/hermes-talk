@@ -57,6 +57,7 @@ READ_ONLY_TALK_TOOLS = frozenset(
         "talk_status",
         "talk_capabilities",
         "pause_voice_input",
+        "read_blackboard",
     }
 )
 MUTATING_TALK_TOOLS = frozenset(
