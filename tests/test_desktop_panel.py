@@ -71,6 +71,21 @@ def run_panel(script):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_local_terminal_user_sees_which_provider_desktop_would_use():
+    run_panel(r"""
+const status = {terminalProvider:'local', voiceMode:'native'};
+for (const ready of [false, true]) {
+  const tree = render({status, ready});
+  assert(text(tree).includes('Desktop uses OpenAI Realtime.'));
+  assert(text(tree).includes('hermes talk in the terminal'));
+  assert.equal(button(tree,'Start talking').props.disabled, !ready);
+}
+assert(!text(render({status, error:'403: forbidden'})).includes('hermes talk in the terminal'));
+const live = render({status:{voiceMode:'live'}, error:''});
+assert(!text(live).includes('Desktop uses OpenAI Realtime.'));
+""")
+
+
 def test_typed_edit_and_explicit_send_work_without_connecting_audio():
     run_panel(r"""
 let tree=render();
