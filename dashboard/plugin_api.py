@@ -564,8 +564,14 @@ async def talk_status(request: Request) -> dict:
             "agentLoop": "canonical_task",
         }
     status = talk_auth.auth_status()
+    try:
+        terminal_provider = talk_config.talk_provider()
+    except talk_config.TalkConfigError:
+        # An invalid terminal setting must not disable an independent browser call.
+        terminal_provider = None
     return {
         "ok": True,
+        "terminalProvider": terminal_provider,
         "configured": bool(status.get("configured")),
         "source": status.get("source"),
         "detail": f"{status.get('detail') or ''}{detail_suffix}",
