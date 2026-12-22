@@ -1361,7 +1361,25 @@ def discord_operator_user_ids() -> frozenset[int]:
     A partially valid list never partially authorizes.
     """
 
-    raw = _talk_env_get("TALK_DISCORD_OPERATOR_USER_IDS")
+    return _discord_ids("TALK_DISCORD_OPERATOR_USER_IDS")
+
+
+def discord_follow_channels() -> frozenset[int]:
+    """No auto-start without both the explicit opt-in and a channel allowlist."""
+    if (_talk_env_get("TALK_DISCORD_AUTO_FOLLOW") or "").strip() != "1":
+        return frozenset()
+    return _discord_ids("TALK_DISCORD_AUTO_FOLLOW_CHANNEL_IDS")
+
+
+def discord_follow_idle_seconds() -> int:
+    raw = (_talk_env_get("TALK_DISCORD_AUTO_FOLLOW_IDLE_S") or "300").strip()
+    if not raw.isascii() or not raw.isdecimal() or len(raw) > 4 or not 30 <= int(raw) <= 3600:
+        raise TalkConfigError("TALK_DISCORD_AUTO_FOLLOW_IDLE_S must be 30..3600")
+    return int(raw)
+
+
+def _discord_ids(name: str) -> frozenset[int]:
+    raw = _talk_env_get(name)
     if raw is None or not raw.strip():
         return frozenset()
     resolved: set[int] = set()
@@ -1480,6 +1498,8 @@ __all__ = [
     "catalog_startup_wait_s",
     "detect_agent_profile",
     "discord_auto_join",
+    "discord_follow_channels",
+    "discord_follow_idle_seconds",
     "discord_operator_user_ids",
     "elevenlabs_model",
     "elevenlabs_speed",

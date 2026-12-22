@@ -797,6 +797,7 @@ class DiscordAudio:
         self._input_paused = False
         self._native_guard = None
         self._native_admission = None
+        self.follow_room = None
 
     def bind_native_surface(self, proof):
         """Bind only a host-verified room snapshot; membership changes revoke playback."""
@@ -937,6 +938,10 @@ class DiscordAudio:
         except TalkDiscordError as exc:
             raise talk_audio.TalkAudioError(str(exc)) from exc
 
+        if self.follow_room is not None and (
+            bridge["voice_client"] is not self.follow_room.client or not self.follow_room.live()
+        ):
+            raise talk_audio.TalkAudioError("Discord auto-follow room changed before startup")
         receiver = bridge.get("receiver")
         if receiver is None or not hasattr(receiver, "_on_packet"):
             raise talk_audio.TalkAudioError(
@@ -948,6 +953,8 @@ class DiscordAudio:
         self._disconnected_since = None
         if not self._capture_only:
             self._source = _new_source(self._outbound)
+            if self.follow_room is not None:
+                self._source.authorize_playback = self.follow_room.live
         self._audio_clock = time.monotonic()
         self._loop = _running_loop()
         if self._loop is None:
@@ -1313,6 +1320,12 @@ class DiscordAudio:
             with self._lock:
                 paused = self._input_paused
             for ssrc, raw_user_id, chunk in chunks:
+                if self.follow_room is not None and (
+                    type(raw_user_id) is not int or raw_user_id != self.follow_room.operator
+                    or not self.follow_room.live()
+                ):
+                    self._capture_remainder.pop(ssrc, None)
+                    continue
                 if paused:
                     # Paused (hermes-talk#100): the host's buffers were still
                     # taken — they must not grow — and its inactivity timer
@@ -1371,7 +1384,8 @@ class DiscordAudio:
             if not buf:
                 continue
             raw_user_id = mapping.get(ssrc) if mapping is not None else None
-            if not raw_user_id and mapping is not None:
+            # An unattended call must not infer an identity from room occupancy.
+            if not raw_user_id and mapping is not None and self.follow_room is None:
                 raw_user_id = self._identify_speaker(receiver, ssrc)
                 if encrypted:
                     # Everything buffered so far was decoded before the
@@ -1581,6 +1595,8 @@ class DiscordAudio:
         """
 
         self._fail_if_bridge_lost()
+        if self.follow_room is not None and not self.follow_room.live():
+            return None
         now = time.monotonic()
         with self._lock:
             if self._input_paused:
@@ -2163,7 +2179,7 @@ def start_core_session(factory: object, guild_id: int | None = None) -> str:
 
 def start_session(
     guild_id: int | None = None, *, host_execution_attachment=None,
-    native_task=None, native_task_api=None,
+    native_task=None, native_task_api=None, follow_room=None,
 ) -> str:
     """Start a realtime session on the host's voice connection.
 
@@ -2193,6 +2209,8 @@ def start_session(
     if native_task is not None and host_execution_attachment is not None:
         return "Choose one canonical task attachment before joining Discord voice."
     audio = DiscordAudio(bridge["guild_id"])
+    if follow_room is not None:
+        audio.follow_room = follow_room
     generation = None
 
     def bind_controller(controller):

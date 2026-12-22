@@ -2051,6 +2051,9 @@ async def run_talk_session(
                     break
                 if authorization_ledger is not None:
                     if isinstance(event, talk_realtime.SpeechStarted):
+                        follow_room = getattr(audio, "follow_room", None)
+                        if follow_room is not None:
+                            follow_room.activity()
                         authorization_ledger.note_speech_started(
                             {"item_id": event.input_id, "audio_start_ms": event.offset_ms}
                         )

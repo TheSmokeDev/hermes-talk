@@ -13,6 +13,10 @@ named rather than smoothed.
 
 ## [Unreleased]
 
+### Added
+- Experimental Discord auto-follow for allowlisted private rooms: enter to
+  start Talk, leave to end it. Off by default. Contributed by @Wendy-Nam.
+
 ### Fixed
 - The local lane now declares 24 kHz PCM for input and output in its session
   update. huggingface/speech-to-speech falls back to its 16 kHz pipeline rate
