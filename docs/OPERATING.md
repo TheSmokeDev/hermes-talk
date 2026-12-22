@@ -918,6 +918,34 @@ that connection is reused and never moved. A connection auto-join opened is
 closed when the start is refused or the Talk session ends. A connection that
 existed before is left alone.
 
+**Experimental: private-room auto-follow.** Separate from auto-join. This
+starts a potentially metered provider session **without a command** on a new
+voice-channel entry. Only use it in access-controlled rooms dedicated to Talk.
+Disable other join listeners and competing realtime voice sessions first.
+Set all of the following in the default gateway profile, then restart:
+
+```bash
+TALK_DISCORD_AUTO_FOLLOW=1
+TALK_DISCORD_AUTO_FOLLOW_CHANNEL_IDS=<comma-separated-numeric-voice-channel-ids>
+TALK_DISCORD_OPERATOR_USER_IDS=<comma-separated-numeric-operator-user-ids>
+TALK_DISCORD_AUTO_FOLLOW_IDLE_S=300  # optional, 30..3600
+```
+
+- Requires the host's Discord platform handler, a fresh operator entry,
+  host permission for this user, Connect + Speak, and no other participant
+  except the bot itself. Empty or malformed lists grant nothing. No scans,
+  startup calls, or retries. Existing voice connections are not borrowed.
+- Uses the provider-owned session, not a native task or a command attachment.
+  `TALK_VOICE_MODE=live` and `TALK_TASK_TARGET` are excluded. Only the
+  operator's identified audio is admitted. Unknown sources are dropped;
+  you may need to speak again after joining. The ordinary tool gates apply.
+- A second participant ends the call, even another operator. Leaving stops
+  the call immediately. Moving to another allowed room can start a new one.
+  `/talk pause`, `/talk resume`, `/talk leave` still apply. The timer runs
+  from startup or the last provider speech-start event, even when paused.
+  To restart after leave or idle, exit and re-enter. Disable auto-follow by
+  unsetting its switch and restarting. For shared rooms use manual join.
+
 Native Discord replies finish on a 20 ms playback frame: when provider output
 ends, Talk pads any final partial frame with silence. The response boundary is
 preserved even when the playback queue is full, and queued announcements can
