@@ -143,7 +143,7 @@ DEFAULT_CASCADE_TTS = "elevenlabs"
 #: Audio formats the OpenAI-compatible backend may ask for. Both must carry
 #: 24 kHz mono 16-bit PCM — the playback sink's format — and a WAV that
 #: does not refuses instead of playing at the wrong pitch.
-CASCADE_OPENAI_FORMATS = ("pcm", "wav")
+CASCADE_OPENAI_FORMATS = ("pcm", "pcm16", "wav")
 DEFAULT_CASCADE_OPENAI_FORMAT = "pcm"
 #: ElevenLabs TTS model for the cascade lane, probed against the live
 #: stream-input endpoint 2026-08-28 (first audio ~490ms, PCM 24kHz out).
@@ -1041,6 +1041,7 @@ def cascade_voice_config(provider: str) -> CascadeVoiceConfig:
             backend=backend,
             base_url=cascade_openai_base_url(),
             response_format=cascade_openai_format(),
+            rate_field=cascade_openai_rate_field(),
             speed=elevenlabs_speed(),
         )
     return CascadeVoiceConfig(
@@ -1067,12 +1068,14 @@ class CascadeVoiceConfig(tuple):
         backend: str = DEFAULT_CASCADE_TTS,
         base_url: str | None = None,
         response_format: str = DEFAULT_CASCADE_OPENAI_FORMAT,
+        rate_field: str | None = None,
         speed: float | None = None,
     ):
         self = super().__new__(cls, (api_key, voice_id, model))
         self.backend = backend
         self.base_url = base_url
         self.response_format = response_format
+        self.rate_field = rate_field
         self.speed = speed
         return self
 
@@ -1171,6 +1174,20 @@ def cascade_openai_format() -> str:
         raise TalkConfigError(
             f"TALK_CASCADE_OPENAI_FORMAT '{raw}' is not supported "
             f"({', '.join(CASCADE_OPENAI_FORMATS)})"
+        )
+    return raw
+
+
+def cascade_openai_rate_field() -> str | None:
+    """Where to request 24 kHz. Never send extra fields to a strict server by default."""
+
+    raw = _env_or_saved("TALK_CASCADE_OPENAI_RATE_FIELD", "cascade_openai_rate_field")
+    if not raw:
+        return None
+    if not re.fullmatch(r"(?:provider_options\.[a-z0-9_-]{1,64}\.)?sample_rate", raw):
+        raise TalkConfigError(
+            "TALK_CASCADE_OPENAI_RATE_FIELD must be sample_rate or "
+            "provider_options.<provider>.sample_rate"
         )
     return raw
 
@@ -1475,6 +1492,7 @@ __all__ = [
     "audio_output_device",
     "cascade_openai_base_url",
     "cascade_openai_format",
+    "cascade_openai_rate_field",
     "cascade_tts",
     "cascade_voice_config",
     "catalog_startup_wait_s",

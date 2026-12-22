@@ -467,7 +467,7 @@ how it speaks on each surface — is in [CASCADE.md](CASCADE.md).
 Requested in #151. Off unless `TALK_CASCADE_TTS=openai` (or the plugin
 setting) is chosen; ElevenLabs stays the default. Each sentence chunk becomes
 one `POST {base}/audio/speech` with `{"model", "voice", "input",
-"response_format"}` (plus `speed` when `TALK_CASCADE_SPEED` is set), so
+"response_format"}` (plus `speed` and/or `sample_rate` only when configured), so
 self-hosted servers and LiteLLM gateways work without a new dependency.
 Chunking, barge-in and the text-only fallback are the same as the ElevenLabs
 lane. Each env variable wins over its plugin setting.
@@ -477,7 +477,18 @@ lane. Each env variable wins over its plugin setting.
 | `TALK_CASCADE_OPENAI_BASE_URL` | unset | **Required**, e.g. `http://127.0.0.1:4000/v1`. Plain `http://` is refused off loopback, and so are credentials, a query or a fragment in the URL. Redirects are not followed. |
 | `TALK_CASCADE_OPENAI_MODEL` / `TALK_CASCADE_OPENAI_VOICE` | unset | **Required**: the model and voice ids your server expects. |
 | `TALK_CASCADE_OPENAI_API_KEY` | unset | Optional. Sent only as `Authorization: Bearer`, never in a URL, log or error. Set-but-blank refuses. It does **not** fall back to `OPENAI_API_KEY`, so your OpenAI key is never sent to a gateway you did not give it to. |
-| `TALK_CASCADE_OPENAI_FORMAT` | `pcm` | `pcm` (raw 24 kHz mono 16-bit, streamed to the speaker as it arrives) or `wav` (must be 24 kHz mono 16-bit; any other WAV refuses that answer). |
+| `TALK_CASCADE_OPENAI_FORMAT` | `pcm` | `pcm` or `pcm16` (sent verbatim; both must return raw little-endian 24 kHz mono signed 16-bit PCM) or `wav` (must be 24 kHz mono 16-bit; any other WAV refuses that answer). |
+| `TALK_CASCADE_OPENAI_RATE_FIELD` | unset | Send `24000` as `sample_rate` or `provider_options.<provider>.sample_rate` (lowercase letters, digits, `_`, `-` in the provider name). Leave unset for strict endpoints. |
+
+For endpoints where `pcm` defaults to 44.1 kHz but `pcm16` returns 24 kHz,
+select `pcm16`. This is a request, not a resampler: raw PCM has no rate
+header. Check the endpoint's contract before using it, or use `wav` to
+validate the rate on receipt.
+
+Example: for OmniRoute's Fish Audio adapter, use `wav` and
+`TALK_CASCADE_OPENAI_RATE_FIELD=provider_options.fishaudio.sample_rate`.
+Verify the WAV first; `pcm` allows streaming once the rate is confirmed.
+The gateway's native Fish adapter does not accept the `pcm16` alias.
 
 `hermes talk doctor` checks these offline. On failure, the answer stays
 text-only and the receipt names only the HTTP status.
