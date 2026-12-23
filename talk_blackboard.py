@@ -34,9 +34,10 @@ new one. Cards of the earlier topic move to an earlier shelf: kept, but not
 shown. The board is in memory, per process, bounded, and discarded when the
 call ends.
 
-Each call has an **epoch**. A barge-in that cancels a response bumps it, and a
-write stamped with an older epoch is refused (:class:`StaleEpoch`), so a late
-result is dropped mechanically instead of by instruction.
+Each call has an **epoch**. A barge-in that cancels a response or an explicit
+``stop_work`` bumps it, and a write stamped with an older epoch is refused
+(:class:`StaleEpoch`), so a late result is dropped mechanically instead of by
+instruction.
 
 Nothing here runs unless ``TALK_LANES_BLACKBOARD`` (or the *Experimental ·
 Lanes blackboard* plugin setting) is on. The integration helpers at the bottom
@@ -296,12 +297,18 @@ class Blackboard:
                 slot.pending.discard(int(run_id))
             return slot.key
 
-    def verify(self, call_id: str, label: str, *, author: str) -> bool:
+    def verify(
+        self, call_id: str, label: str, *, author: str, epoch: int | None = None
+    ) -> bool:
         """Mark one author's evidence verified. False when there is nothing to verify."""
 
         with self._lock:
             call = self._calls.get(str(call_id))
-            slot = call.slots.get(slot_key(label)) if call is not None else None
+            if call is None:
+                return False
+            if epoch is not None:
+                self._check_epoch_locked(call, epoch)
+            slot = call.slots.get(slot_key(label, str(author)))
             item = slot.evidence.get(str(author)) if slot is not None else None
             if item is None or item["failed"] or item["verified"]:
                 return False
@@ -316,6 +323,7 @@ class Blackboard:
         author: str,
         text: str,
         confidence: float | None = None,
+        epoch: int | None = None,
     ) -> bool:
         """Replace a slot's claim with a verified correction.
 
@@ -328,33 +336,58 @@ class Blackboard:
         body = self._clean_text(text)
         with self._lock:
             call = self._calls.get(str(call_id))
-            slot = call.slots.get(slot_key(label)) if call is not None else None
+            if call is not None and epoch is not None:
+                self._check_epoch_locked(call, epoch)
+            slot = call.slots.get(slot_key(label, str(author))) if call is not None else None
             if slot is None or not slot.evidence:
                 raise LookupError("no card to correct")
             was_heard = slot.heard is not None
             slot.evidence = OrderedDict(
                 {str(author): self._evidence(body, confidence, verified=True, failed=False)}
             )
+            slot.topic = call.topic
+            slot.pending.clear()
             slot.corrected = was_heard and slot.heard != _claim_of(slot)
             return slot.corrected
 
-    def ask(self, call_id: str, label: str, question: str, *, author: str) -> str:
+    def ask(
+        self,
+        call_id: str,
+        label: str,
+        question: str,
+        *,
+        author: str,
+        epoch: int | None = None,
+    ) -> str:
         """Pin a ``needs_you`` card: something only the operator can answer."""
 
         body = self._clean_text(question)
         with self._lock:
             call = self._call_locked(call_id)
+            if epoch is not None:
+                self._check_epoch_locked(call, epoch)
             slot = self._slot_locked(call, label, str(author))
             slot.question, slot.asker = body[:MAX_CLAIM_CHARS], str(author)
             slot.heard = None
             return slot.key
 
-    def answer(self, call_id: str, label: str) -> bool:
+    def answer(
+        self,
+        call_id: str,
+        label: str,
+        *,
+        author: str = "",
+        epoch: int | None = None,
+    ) -> bool:
         """The operator answered: unpin the card. False when none was pinned."""
 
         with self._lock:
             call = self._calls.get(str(call_id))
-            slot = call.slots.get(slot_key(label)) if call is not None else None
+            if call is None:
+                return False
+            if epoch is not None:
+                self._check_epoch_locked(call, epoch)
+            slot = call.slots.get(slot_key(label, str(author)))
             if slot is None or slot.question is None:
                 return False
             del call.slots[slot.key]
@@ -417,7 +450,17 @@ class Blackboard:
             while max_chars is not None and chosen and (
                 len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > max_chars
             ):
-                chosen = chosen[:-1]
+                # Drop the lowest-ranked non-pinned card first so max_chars
+                # cannot evict a needs_you card while conclusions remain.
+                drop = next(
+                    (
+                        i
+                        for i in range(len(chosen) - 1, -1, -1)
+                        if chosen[i][1]["kind"] != KIND_NEEDS_YOU
+                    ),
+                    len(chosen) - 1,
+                )
+                chosen = chosen[:drop] + chosen[drop + 1 :]
                 payload = self._payload(call, chosen, unresolved)
             for slot, card in chosen:
                 self._mark_heard_locked(slot, card["claim"])
@@ -470,6 +513,10 @@ def _open_state(slot: _Slot) -> str:
     return "failed" if items else ""
 
 
+def _score(item: dict, default: float) -> float:
+    return default if item["confidence"] is None else item["confidence"]
+
+
 def _card(slot: _Slot) -> dict | None:
     """The one card a slot shows, or None while it has only unconfirmed drafts."""
 
@@ -481,17 +528,15 @@ def _card(slot: _Slot) -> dict | None:
     items = [(author, e) for author, e in slot.evidence.items() if not e["failed"]]
     verified = [(a, e) for a, e in items if e["verified"]]
     if verified:
-        lead = max(verified, key=lambda i: i[1]["confidence"] or VERIFIED_CONFIDENCE)[1]
+        lead = max(verified, key=lambda i: _score(i[1], VERIFIED_CONFIDENCE))[1]
     else:
         groups = [[i for i in items if _agree(seed[1], i[1])] for seed in items]
         best = max(groups, key=len, default=[])
         if len(best) < 2:  # a lone draft is not a conclusion
             return None
-        lead = max(best, key=lambda i: i[1]["confidence"] or DRAFT_CONFIDENCE)[1]
+        lead = max(best, key=lambda i: _score(i[1], DRAFT_CONFIDENCE))[1]
     backers = [a for a, e in items if _agree(lead, e)]
-    base = lead["confidence"]
-    if base is None:
-        base = VERIFIED_CONFIDENCE if lead["verified"] else DRAFT_CONFIDENCE
+    base = _score(lead, VERIFIED_CONFIDENCE if lead["verified"] else DRAFT_CONFIDENCE)
     return {
         "id": f"c{slot.id}",
         "kind": KIND_CHANGED if slot.corrected else KIND_CONCLUSION,
@@ -558,11 +603,22 @@ def note_result(call_id: str | None, run_id: int, status: str, output: str) -> b
     return True
 
 
-def note_needs_you(call_id: str | None, run_id: int, text: str) -> None:
-    """A run is waiting on the operator: pin a needs_you card."""
+def note_needs_you(call_id: str | None, run_id: int, text: str) -> bool:
+    """A run is waiting on the operator: pin a needs_you card at its dispatch epoch."""
 
-    if call_id and enabled():
-        BOARD.ask(call_id, f"needs you run {int(run_id)}", text, author=run_author(run_id))
+    if not call_id or not enabled():
+        return False
+    epoch = BOARD.dispatch_epoch(call_id, run_id)
+    if epoch is None:
+        return False
+    try:
+        BOARD.ask(
+            call_id, f"needs you run {int(run_id)}", text, author=run_author(run_id), epoch=epoch
+        )
+    except StaleEpoch:
+        _log.debug("blackboard dropped a stale approval prompt from %s", run_author(run_id))
+        return False
+    return True
 
 
 def note_answered(call_id: str | None, run_id: int) -> None:
@@ -583,6 +639,14 @@ def on_barge_in(call_id: str | None) -> int | None:
     if not call_id or not enabled():
         return None
     return BOARD.bump(call_id, "barge-in")
+
+
+def on_stop_work(call_id: str | None) -> int | None:
+    """The operator stopped work: bump the call's epoch when enabled."""
+
+    if not call_id or not enabled():
+        return None
+    return BOARD.bump(call_id, "stop_work")
 
 
 def note_call_end(call_id: str | None) -> None:
@@ -616,6 +680,7 @@ __all__ = [
     "note_needs_you",
     "note_result",
     "on_barge_in",
+    "on_stop_work",
     "on_user_turn",
     "reset_for_tests",
     "run_author",

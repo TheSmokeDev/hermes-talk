@@ -23,8 +23,9 @@ named rather than smoothed.
   needs-you, then confidence. The voice reads it with the new read-only
   `read_blackboard` tool, which marks what it returns as heard and sets
   `interrupt` only when an already-spoken card was corrected. A barge-in that
-  cancels a response bumps the call's epoch, and a result from work
-  dispatched before it is refused. Off advertises the same tools and changes
+  cancels a response or an explicit `stop_work` bumps the call's epoch, and a
+  result or approval prompt from work dispatched before it is refused. Off
+  advertises the same tools and changes
   nothing. First piece of the lanes design from discussion #237. Contributed
   by Kevin Rajan (@kvnloo).
 

@@ -60,6 +60,7 @@ try:
         talk_apiserver,
         talk_approvals,
         talk_auth,
+        talk_blackboard,
         talk_config,
         talk_progress,
         talk_runs,
@@ -71,6 +72,7 @@ except ImportError:  # pragma: no cover - flat-module fallback (Hermes file-path
     import talk_apiserver
     import talk_approvals
     import talk_auth
+    import talk_blackboard
     import talk_config
     import talk_progress
     import talk_runs
@@ -1769,6 +1771,7 @@ class HostAdapter:
         if run is not None:
             if run.get("status") in talk_runs.TERMINAL_STATUSES:
                 return f"run {run.get('runId')} already finished."
+            _bump_blackboard_on_stop(run)
             meta = run.get("meta") if isinstance(run.get("meta"), dict) else {}
             run_id = int(run["runId"])
             if meta.get("lane") == LANE_API_SERVER:
@@ -1899,6 +1902,7 @@ class HostAdapter:
             return f"the stop didn't go through: {type(exc).__name__}: {exc}"
         if not stopped:
             return f"I don't see a running job called {target}."
+        _bump_blackboard_on_stop()
         talk_steer.mark_superseded(target)
         # interrupt_subagent() REQUESTS an interrupt at the next boundary —
         # the child is stopping, not proven stopped.
@@ -1906,6 +1910,19 @@ class HostAdapter:
             f"Asked {target} to stop — it winds down at its next step, "
             "and any note it hadn't read is dropped."
         )
+
+
+def _bump_blackboard_on_stop(run: dict | None = None) -> None:
+    """Experimental lanes blackboard: bump the call's epoch on stop_work."""
+
+    try:
+        call_id = (run.get("ticket") or {}).get("talkSessionId") if run else None
+        if not call_id:
+            owner = talk_runs.current_owner()
+            call_id = owner.get("talkSessionId") if owner else None
+        talk_blackboard.on_stop_work(call_id)
+    except Exception:  # noqa: BLE001 - an experimental board must not break stop_work
+        pass
 
 
 _HOST = HostAdapter()

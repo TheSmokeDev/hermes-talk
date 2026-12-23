@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
 import time
@@ -478,3 +479,205 @@ def test_read_blackboard_without_a_bound_call(board_on):
 def test_read_blackboard_is_classified_read_only():
     assert "read_blackboard" in talk_operator_auth.READ_ONLY_TALK_TOOLS
     assert "read_blackboard" not in talk_operator_auth.MUTATING_TALK_TOOLS
+
+
+# -- review regressions: epochs, truncation, confidence, shelving, concurrency --
+
+
+def test_stale_epoch_is_refused_by_ask_verify_correct_and_answer(board_on):
+    board = talk_blackboard.Blackboard()
+    board.attach(CALL, label="q", author="run 1", text="draft", epoch=0)
+    board.ask(CALL, "approval", "ok?", author="run 2", epoch=0)
+    board.bump(CALL, "barge-in")
+
+    with pytest.raises(talk_blackboard.StaleEpoch):
+        board.ask(CALL, "late", "still ok?", author="run 3", epoch=0)
+    with pytest.raises(talk_blackboard.StaleEpoch):
+        board.verify(CALL, "q", author="run 1", epoch=0)
+    with pytest.raises(talk_blackboard.StaleEpoch):
+        board.correct(CALL, "q", author="run 1", text="changed", epoch=0)
+    with pytest.raises(talk_blackboard.StaleEpoch):
+        board.answer(CALL, "approval", epoch=0)
+    # Answering in the current epoch (or without an epoch guard) still unpins.
+    assert board.answer(CALL, "approval", epoch=1) is True
+
+    # End-to-end: a run dispatched before barge-in cannot pin a needs_you card.
+    run_id, gate = _start_gated_run()
+    talk_blackboard.on_barge_in(CALL)
+    talk_approvals._register(run_id, "api-run", {"description": "stale approval"})
+    assert talk_blackboard.BOARD.read(CALL)["cards"] == []
+    talk_approvals._clear(run_id)
+    gate.set()
+    _wait_terminal(run_id)
+    talk_approvals.reset_for_tests()
+
+
+def test_max_chars_drops_conclusions_before_pinned_needs_you_and_keeps_dropped_unheard():
+    board = talk_blackboard.Blackboard()
+    board.user_turn(CALL, "why is ci red on main")
+    _verified(board, "ci red main one", "ci red main " + "a" * 180, author="run 1", confidence=0.9)
+    _verified(board, "ci red main two", "ci red main " + "b" * 180, author="run 2", confidence=0.8)
+    board.ask(CALL, "approval", "approve deploy now", author="run 3")
+
+    full = board.read(CALL)
+    assert len(full["cards"]) == 3
+    # Reset heard state so we measure fresh truncation behaviour.
+    for slot in board._calls[CALL].slots.values():
+        slot.heard = None
+
+    # Budget fits the needs_you card plus one conclusion, not all three.
+    budget = len(json.dumps(full, ensure_ascii=False, separators=(",", ":"))) - 120
+    trimmed = board.read(CALL, max_chars=budget)
+    assert any(c["kind"] == talk_blackboard.KIND_NEEDS_YOU for c in trimmed["cards"])
+    assert len(trimmed["cards"]) < 3
+
+    # Dropped cards were never returned, so they stay unheard on the next read.
+    dropped_ids = {c["id"] for c in full["cards"]} - {c["id"] for c in trimmed["cards"]}
+    follow_up = board.read(CALL)
+    assert set(follow_up["new_since_last_read"]) == dropped_ids
+
+
+def test_explicit_zero_confidence_is_preserved_and_loses_to_higher_confidence():
+    board = talk_blackboard.Blackboard()
+    _verified(board, "v-only", "zero claim", author="run 1", confidence=0.0)
+    assert board.read(CALL)["cards"][0]["confidence"] == 0.0
+
+    _verified(board, "v-pair", "zero claim", author="run 1", confidence=0.0)
+    _verified(board, "v-pair", "better claim", author="run 2", confidence=0.6)
+    pair = next(
+        c for c in board.read(CALL)["cards"] if c["claim"] in {"zero claim", "better claim"}
+    )
+    assert pair["claim"] == "better claim" and pair["confidence"] == 0.6
+
+    board.attach(
+        CALL, label="d-pair", author="run 1", text="tests passed on main", epoch=0, confidence=0.0
+    )
+    board.attach(
+        CALL, label="d-pair", author="run 2", text="main tests passed", epoch=0, confidence=0.3
+    )
+    draft_card = next(c for c in board.read(CALL)["cards"] if "tests" in c["claim"])
+    assert draft_card["claim"] == "main tests passed" and draft_card["confidence"] == 0.4
+
+
+def test_correcting_a_shelved_card_brings_it_back_and_clears_pending():
+    board = talk_blackboard.Blackboard()
+    board.user_turn(CALL, "how is the billing deploy going")
+    board.dispatch(CALL, 1, "billing deploy")
+    _verified(board, "billing deploy", "billing deploy is green")
+    board.read(CALL)  # heard on topic 0
+    board.dispatch(CALL, 2, "billing deploy")  # still pending on the slot
+
+    assert board.user_turn(CALL, "remind me about the dentist appointment") is True
+    assert board.read(CALL)["cards"] == []
+    assert len(board.shelf(CALL)) == 1
+
+    assert board.correct(CALL, "billing deploy", author="run 3", text="billing deploy failed")
+    seen = board.read(CALL)
+    [card] = seen["cards"]
+    assert card["kind"] == talk_blackboard.KIND_CHANGED
+    assert card["claim"] == "billing deploy failed"
+    assert seen["interrupt"] is True
+    assert board.shelf(CALL) == []
+    assert not board._calls[CALL].slots["billing deploy"].pending
+
+
+def test_empty_label_slots_can_be_verified_corrected_and_answered():
+    board = talk_blackboard.Blackboard()
+    board.attach(CALL, label="", author="run 1", text="draft claim", epoch=0)
+    assert board.verify(CALL, "", author="run 1") is True
+    assert [c["claim"] for c in board.read(CALL)["cards"]] == ["draft claim"]
+
+    assert board.correct(CALL, "", author="run 1", text="fixed claim") is True
+    seen = board.read(CALL)
+    assert seen["interrupt"] is True and seen["cards"][0]["claim"] == "fixed claim"
+
+    board.ask(CALL, "", "approve empty label?", author="run 2")
+    assert any(c["kind"] == talk_blackboard.KIND_NEEDS_YOU for c in board.read(CALL)["cards"])
+    assert board.answer(CALL, "", author="run 2") is True
+    assert all(c["kind"] != talk_blackboard.KIND_NEEDS_YOU for c in board.read(CALL)["cards"])
+
+
+def test_stop_work_bumps_epoch_so_racing_run_result_is_dropped(board_on):
+    run_id, gate = _start_gated_run("late answer after stop")
+    talk_tools.execute_talk_tool("stop_work", {"target": str(run_id)})
+    assert talk_blackboard.BOARD.epoch(CALL) == 1
+
+    gate.set()
+    run = _wait_terminal(run_id)
+    assert run["status"] == "done" and run["output"] == "late answer after stop"
+    assert (
+        talk_tools.execute_talk_tool("read_blackboard", {})
+        == "The blackboard is empty for epoch 1: nothing has landed yet."
+    )
+
+
+def test_read_blackboard_tool_reports_interrupt_changed_and_unheard_on_truncation(
+    board_on, monkeypatch
+):
+    _verified(talk_blackboard.BOARD, "deploy", "deploy is green", author="run 1")
+    first = _read()
+    assert first["interrupt"] is False and first["cards"][0]["kind"] == "conclusion"
+
+    assert talk_blackboard.BOARD.correct(CALL, "deploy", author="run 2", text="deploy failed")
+    second = _read()
+    assert second["interrupt"] is True
+    assert second["cards"][0]["kind"] == "changed"
+    assert second["new_since_last_read"] == [second["cards"][0]["id"]]
+    third = _read()
+    assert third["interrupt"] is False and third["cards"][0]["kind"] == "conclusion"
+
+    # Cards dropped by the tool's output cap remain unheard until a later read fits them.
+    _verified(talk_blackboard.BOARD, "a", "alpha " + "x" * 180, author="run 3", confidence=0.9)
+    _verified(talk_blackboard.BOARD, "b", "beta " + "y" * 180, author="run 4", confidence=0.4)
+    monkeypatch.setattr(talk_tools, "MAX_OUTPUT_CHARS", 420)
+    capped = _read()
+    returned_ids = {c["id"] for c in capped["cards"]}
+    assert len(returned_ids) < 3
+
+    monkeypatch.setattr(talk_tools, "MAX_OUTPUT_CHARS", 4_000)
+    uncapped = _read()
+    already_heard = {first["cards"][0]["id"]}
+    expected_unheard = ({c["id"] for c in uncapped["cards"]} - already_heard) - returned_ids
+    assert expected_unheard and set(uncapped["new_since_last_read"]) == expected_unheard
+
+
+def test_concurrent_board_operations_stay_consistent():
+    board = talk_blackboard.Blackboard()
+    errors: list[Exception] = []
+    start = threading.Barrier(5)
+
+    def writer(idx: int) -> None:
+        start.wait()
+        try:
+            for step in range(40):
+                epoch = board.epoch(CALL)
+                with contextlib.suppress(talk_blackboard.StaleEpoch):
+                    board.attach(
+                        CALL, label=f"slot {idx % 3}", author=f"run {idx}",
+                        text=f"claim {idx} {step}", epoch=epoch, verified=True,
+                    )
+                board.read(CALL, max_chars=500)
+        except Exception as exc:  # noqa: BLE001 - capture any thread failure
+            errors.append(exc)
+
+    def mutator() -> None:
+        start.wait()
+        try:
+            for step in range(30):
+                board.user_turn(CALL, f"topic alpha{step} beta{step} gamma{step}")
+                board.bump(CALL, "barge-in")
+                if step % 10 == 9:
+                    board.forget(CALL)
+        except Exception as exc:  # noqa: BLE001 - capture any thread failure
+            errors.append(exc)
+
+    threads = [threading.Thread(target=writer, args=(i,)) for i in range(4)]
+    threads.append(threading.Thread(target=mutator))
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10.0)
+        assert not thread.is_alive()
+
+    assert errors == []
+    assert len(board._calls) <= talk_blackboard.MAX_CALLS
