@@ -34,10 +34,10 @@ new one. Cards of the earlier topic move to an earlier shelf: kept, but not
 shown. The board is in memory, per process, bounded, and discarded when the
 call ends.
 
-Each call has an **epoch**. A barge-in that cancels a response or an explicit
-``stop_work`` bumps it, and a write stamped with an older epoch is refused
-(:class:`StaleEpoch`), so a late result is dropped mechanically instead of by
-instruction.
+Each call has an **epoch**. A barge-in that cancels a response bumps it, and a
+write stamped with an older epoch is refused (:class:`StaleEpoch`), so a late
+result is dropped mechanically instead of by instruction. ``stop_work`` names
+one run, so it refuses only that run's writes; a stop that fails lifts that.
 
 Nothing here runs unless ``TALK_LANES_BLACKBOARD`` (or the *Experimental ·
 Lanes blackboard* plugin setting) is on. The integration helpers at the bottom
@@ -92,7 +92,7 @@ _STOPWORDS = frozenset(
 
 
 class StaleEpoch(ValueError):
-    """A write for an epoch the call has already moved past."""
+    """A write for an epoch the call has moved past, or from a stopped run."""
 
 
 def _words(text: str) -> frozenset[str]:
@@ -145,6 +145,7 @@ class _Call:
         "question",
         "reason",
         "slots",
+        "stopped",
         "topic",
         "topic_label",
         "topic_words",
@@ -157,6 +158,8 @@ class _Call:
         self.next_slot = 0
         #: run id -> (epoch it was dispatched under, slot key).
         self.dispatched: OrderedDict[int, tuple[int, str]] = OrderedDict()
+        #: authors of dispatched runs the operator stopped; their writes are refused.
+        self.stopped: set[str] = set()
         self.topic = 0
         self.topic_label = ""
         self.topic_words: frozenset[str] = frozenset()
@@ -189,6 +192,11 @@ class Blackboard:
         # write, so a bump cannot slip between the check and the insert.
         if int(epoch) < call.epoch:
             raise StaleEpoch(f"epoch {epoch} was cancelled (now {call.epoch})")
+
+    @staticmethod
+    def _check_not_stopped_locked(call: _Call, author: str) -> None:
+        if str(author) in call.stopped:
+            raise StaleEpoch(f"{author} was stopped")
 
     @staticmethod
     def _mark_heard_locked(slot: _Slot, claim: str) -> None:
@@ -242,6 +250,28 @@ class Blackboard:
                     del call.slots[key]
             return call.epoch
 
+    def set_stopped(self, call_id: str, run_id: int, stopped: bool) -> None:
+        """Refuse one dispatched run's writes, or accept them again (the stop failed)."""
+
+        author = run_author(run_id)
+        with self._lock:
+            call = self._calls.get(str(call_id))
+            found = call.dispatched.get(int(run_id)) if call is not None else None
+            if found is None:
+                return
+            epoch, key = found
+            if stopped:
+                call.stopped.add(author)
+                slot = call.slots.get(key)
+                if slot is not None:
+                    slot.pending.discard(int(run_id))
+                    if not slot.pending and not slot.evidence and slot.question is None:
+                        del call.slots[key]
+            elif author in call.stopped:
+                call.stopped.discard(author)
+                if epoch == call.epoch:
+                    self._slot_locked(call, key, author).pending.add(int(run_id))
+
     # -- writes ---------------------------------------------------------------
 
     def dispatch(self, call_id: str, run_id: int, label: str = "") -> int:
@@ -253,7 +283,8 @@ class Blackboard:
             slot.pending.add(int(run_id))
             call.dispatched[int(run_id)] = (call.epoch, slot.key)
             while len(call.dispatched) > MAX_SLOTS_PER_CALL * 2:
-                call.dispatched.popitem(last=False)
+                old, _ = call.dispatched.popitem(last=False)
+                call.stopped.discard(run_author(old))
             return call.epoch
 
     def dispatch_epoch(self, call_id: str, run_id: int) -> int | None:
@@ -291,6 +322,7 @@ class Blackboard:
         with self._lock:
             call = self._call_locked(call_id)
             self._check_epoch_locked(call, epoch)
+            self._check_not_stopped_locked(call, author)
             slot = self._slot_locked(call, label, str(author))
             slot.evidence[str(author)] = item
             if run_id is not None:
@@ -366,6 +398,7 @@ class Blackboard:
             call = self._call_locked(call_id)
             if epoch is not None:
                 self._check_epoch_locked(call, epoch)
+            self._check_not_stopped_locked(call, author)
             slot = self._slot_locked(call, label, str(author))
             slot.question, slot.asker = body[:MAX_CLAIM_CHARS], str(author)
             slot.heard = None
@@ -641,12 +674,11 @@ def on_barge_in(call_id: str | None) -> int | None:
     return BOARD.bump(call_id, "barge-in")
 
 
-def on_stop_work(call_id: str | None) -> int | None:
-    """The operator stopped work: bump the call's epoch when enabled."""
+def on_stop_work(call_id: str | None, run_id: int, stopped: bool = True) -> None:
+    """The operator stopped one run: refuse its writes, or lift that if the stop failed."""
 
-    if not call_id or not enabled():
-        return None
-    return BOARD.bump(call_id, "stop_work")
+    if call_id and enabled():
+        BOARD.set_stopped(call_id, run_id, stopped)
 
 
 def note_call_end(call_id: str | None) -> None:

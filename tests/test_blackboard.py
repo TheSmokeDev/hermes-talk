@@ -6,10 +6,12 @@ import contextlib
 import json
 import threading
 import time
+import types
 
 import fake_realtime as fr
 import pytest
 
+import talk_apiserver
 import talk_approvals
 import talk_blackboard
 import talk_config
@@ -65,6 +67,13 @@ def _start_gated_run(output: str = "the answer is 42"):
 
     run_id = talk_runs.start_run("agent", "look it up", worker)
     return run_id, gate
+
+
+def _wait_for(check, timeout: float = 3.0) -> None:
+    deadline = time.time() + timeout
+    while not check():
+        assert time.time() < deadline, "condition never became true"
+        time.sleep(0.01)
 
 
 # -- slots and cards ------------------------------------------------------------
@@ -597,18 +606,121 @@ def test_empty_label_slots_can_be_verified_corrected_and_answered():
     assert all(c["kind"] != talk_blackboard.KIND_NEEDS_YOU for c in board.read(CALL)["cards"])
 
 
-def test_stop_work_bumps_epoch_so_racing_run_result_is_dropped(board_on):
-    run_id, gate = _start_gated_run("late answer after stop")
-    talk_tools.execute_talk_tool("stop_work", {"target": str(run_id)})
-    assert talk_blackboard.BOARD.epoch(CALL) == 1
+def _read_open() -> str:
+    return talk_blackboard.BOARD.read(CALL)["open"]
 
+
+def _stop_seams(monkeypatch, lane: str, *, ok: bool) -> None:
+    if lane == "detached":
+        monkeypatch.setattr(talk_runs, "terminate_process", lambda _run_id: ok)
+        monkeypatch.setattr(talk_runs, "wait_process", lambda *_a, **_k: 0)
+        return
+
+    def stop_run(_api_run_id: str) -> None:
+        if not ok:
+            raise RuntimeError("server said no")
+
+    monkeypatch.setattr(talk_apiserver, "stop_run", stop_run)
+
+
+def _start_lane_run(lane: str, label: str, output: str):
+    gate = threading.Event()
+
+    def worker(_run_id: int) -> str:
+        assert gate.wait(3.0)
+        return output
+
+    meta = {"lane": talk_host.LANE_API_SERVER, "api_run_id": "api-1"} if lane == "api" else None
+    return talk_runs.start_run("agent", label, worker, meta=meta), gate
+
+
+@pytest.mark.parametrize("lane", ["detached", "api"])
+@pytest.mark.parametrize("ok", [True, False])
+def test_stop_work_refuses_only_the_stopped_run_and_only_if_the_stop_worked(
+    board_on, monkeypatch, lane, ok
+):
+    _stop_seams(monkeypatch, lane, ok=ok)
+    stopped, gate_a = _start_lane_run(lane, "first job", "late answer after stop")
+    other, gate_b = _start_lane_run("detached", "second job", "the other answer")
+    talk_tools.execute_talk_tool("stop_work", {"target": str(stopped)})
+    working = {"working: second job"} | (set() if ok else {"working: first job"})
+    assert set(_read()["open"].split("; ")) == working
+    assert talk_blackboard.note_needs_you(CALL, stopped, "approve the first?") is (not ok)
+    assert talk_blackboard.note_needs_you(CALL, other, "approve the second?") is True
+
+    gate_a.set()
+    gate_b.set()
+    assert _wait_terminal(stopped)["output"] == "late answer after stop"
+    _wait_terminal(other)
+    slots = talk_blackboard.BOARD._calls[CALL].slots
+    _wait_for(lambda: "second job" in slots and slots["second job"].evidence)
+    assert slots["second job"].evidence[f"run {other}"]["text"] == "the other answer"
+    if ok:
+        assert "first job" not in slots
+    else:
+        _wait_for(lambda: "first job" in slots and slots["first job"].evidence)
+    assert talk_blackboard.BOARD.epoch(CALL) == 0
+
+
+@pytest.mark.parametrize("finishes_first", [False, True])
+def test_a_stop_that_fails_late_lets_the_run_back_on_the_board(
+    board_on, monkeypatch, finishes_first
+):
+    answered = threading.Event()
+
+    def stop_run(_api_run_id: str) -> None:
+        assert answered.wait(3.0)
+        raise RuntimeError("server said no")
+
+    monkeypatch.setattr(talk_apiserver, "stop_run", stop_run)
+    monkeypatch.setattr(talk_host, "STOP_CONFIRM_WAIT_S", 0.01)
+    run_id, gate = _start_lane_run("api", "first job", "finished anyway")
+    assert "hasn't answered yet" in talk_host.host().stop_work(str(run_id))
+    assert _read_open() == ""
+    if finishes_first:
+        gate.set()
+        _wait_terminal(run_id)
+        answered.set()
+    else:
+        answered.set()
+        _wait_for(lambda: _read_open() == "working: first job")
+        gate.set()
+    _wait_for(lambda: _read_open() == "unconfirmed: first job")
+
+
+def test_stopping_a_subagent_leaves_the_runs_on_the_board(board_on, monkeypatch):
+    module = types.SimpleNamespace(interrupt_subagent=lambda _target: True)
+    monkeypatch.setattr(talk_host, "_delegation_module", lambda: module)
+    run_id, gate = _start_gated_run()
+    assert "Asked sa-1 to stop" in talk_host.host().stop_work("sa-1")
     gate.set()
-    run = _wait_terminal(run_id)
-    assert run["status"] == "done" and run["output"] == "late answer after stop"
-    assert (
-        talk_tools.execute_talk_tool("read_blackboard", {})
-        == "The blackboard is empty for epoch 1: nothing has landed yet."
-    )
+    _wait_terminal(run_id)
+    slots = talk_blackboard.BOARD._calls[CALL].slots
+    _wait_for(lambda: slots["look it up"].evidence)
+
+
+def test_a_bump_cannot_land_between_the_epoch_check_and_the_write(monkeypatch):
+    board = talk_blackboard.Blackboard()
+    bumped = threading.Event()
+    real_check = board._check_epoch_locked
+
+    def bump() -> None:
+        board.bump(CALL, "barge-in")
+        bumped.set()
+
+    thread = threading.Thread(target=bump)
+    landed_early: list[bool] = []
+
+    def check(call, epoch) -> None:
+        real_check(call, epoch)
+        thread.start()  # the bump races in right after the check passed
+        landed_early.append(bumped.wait(0.2))
+
+    monkeypatch.setattr(board, "_check_epoch_locked", check)
+    board.attach(CALL, label="q", author="run 1", text="claim", epoch=0)
+    thread.join(timeout=5.0)
+    assert landed_early == [False]
+    assert bumped.is_set() and board.epoch(CALL) == 1
 
 
 def test_read_blackboard_tool_reports_interrupt_changed_and_unheard_on_truncation(
