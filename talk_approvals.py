@@ -43,9 +43,10 @@ from dataclasses import dataclass
 from typing import Any
 
 try:
-    from . import talk_apiserver, talk_config, talk_runs
+    from . import talk_apiserver, talk_blackboard, talk_config, talk_runs
 except ImportError:  # pragma: no cover - flat-module fallback (Hermes file-path load)
     import talk_apiserver
+    import talk_blackboard
     import talk_config
     import talk_runs
 
@@ -306,6 +307,7 @@ def _register(run_id: int, api_run_id: str, event: dict) -> None:
         run_id,
         pending.choices,
     )
+    _blackboard_note(run_id, pending.request_text)
     _notify(
         {
             "kind": EVENT_APPROVAL_PROMPT,
@@ -316,6 +318,20 @@ def _register(run_id: int, api_run_id: str, event: dict) -> None:
     )
 
 
+def _blackboard_note(run_id: int, request_text: str | None) -> None:
+    """Experimental lanes blackboard: pin (text) or unpin (None) a needs_you card."""
+
+    try:
+        run = talk_runs.get_run(run_id)
+        call_id = run["ticket"].get("talkSessionId") if run else None
+        if request_text is None:
+            talk_blackboard.note_answered(call_id, run_id)
+        else:
+            talk_blackboard.note_needs_you(call_id, run_id, request_text)
+    except Exception as exc:  # noqa: BLE001 - an experimental board must not break approvals
+        _log.debug("lanes blackboard approval note failed: %s", exc)
+
+
 def _clear(run_id: int) -> _PendingApproval | None:
     """Pop a pending record and cancel its deny timer."""
 
@@ -323,6 +339,7 @@ def _clear(run_id: int) -> _PendingApproval | None:
         pending = _PENDING.pop(run_id, None)
     if pending is not None:
         pending.cancel_timer()
+        _blackboard_note(run_id, None)
     return pending
 
 

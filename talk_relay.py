@@ -29,10 +29,13 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 try:
+    from . import talk_blackboard, talk_runs
     from . import talk_realtime as rt
     from .talk_tools import TalkToolError, execute_talk_tool
 except ImportError:  # pragma: no cover - flat-module fallback (Hermes file-path load)
+    import talk_blackboard
     import talk_realtime as rt
+    import talk_runs
     from talk_tools import TalkToolError, execute_talk_tool
 
 BARGE_IN_MESSAGE: dict = {"type": "response.cancel"}
@@ -56,6 +59,31 @@ MAX_SETTLED_RESPONSES = 32
 
 def _noop(*_args) -> None:
     """Default callback: the relay works with no consumers attached."""
+
+
+def _bump_blackboard_epoch() -> None:
+    """A barge-in cancelled a response: start a new Experimental blackboard epoch.
+
+    Only a real interruption counts — speech while the model is idle is an
+    ordinary turn and must not cancel background work. A no-op while the
+    lanes blackboard toggle is off, and it can never break the barge-in.
+    """
+
+    try:
+        owner = talk_runs.current_owner()
+        talk_blackboard.on_barge_in(owner.get("talkSessionId") if owner else None)
+    except Exception:  # noqa: BLE001 - an experimental board must not break barge-in
+        pass
+
+
+def _note_user_turn(text: str) -> None:
+    """Tell the Experimental blackboard what the operator just said (topic, question)."""
+
+    try:
+        owner = talk_runs.current_owner()
+        talk_blackboard.on_user_turn(owner.get("talkSessionId") if owner else None, text)
+    except Exception:  # noqa: BLE001 - an experimental board must not break a transcript
+        pass
 
 
 def _event_response_id(event: dict) -> str | None:
@@ -447,6 +475,7 @@ class RealtimeRelay:
         elif isinstance(event, rt.SpeechStarted):
             self.on_barge_in()
             if self._cancel_active_response():
+                _bump_blackboard_epoch()
                 return [rt.CancelResponse()]
         elif isinstance(event, rt.OutputAudio):
             if not self._belongs_to_active(event.response_id):
@@ -457,6 +486,7 @@ class RealtimeRelay:
         elif isinstance(event, rt.Transcript):
             if event.provenance is rt.TranscriptProvenance.INPUT_AUDIO:
                 if event.final and event.text.strip():
+                    _note_user_turn(event.text.strip())
                     self.on_transcript_turn(rt.TranscriptRole.USER.value, event.text.strip())
             elif not self._belongs_to_active(event.response_id):
                 pass  # interrupted text, arriving after its response was settled
@@ -577,6 +607,7 @@ class RealtimeRelay:
         self.on_barge_in()
         if not self._cancel_active_response():
             return []
+        _bump_blackboard_epoch()
         return [dict(BARGE_IN_MESSAGE)]
 
     def _on_audio_delta(self, event: dict) -> list[dict]:
@@ -607,6 +638,7 @@ class RealtimeRelay:
     def _on_input_transcript_done(self, event: dict) -> list[dict]:
         transcript = event.get("transcript")
         if isinstance(transcript, str) and transcript.strip():
+            _note_user_turn(transcript.strip())
             self.on_transcript_turn("user", transcript.strip())
         return []
 

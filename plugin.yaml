@@ -54,6 +54,11 @@ config_schema:
     default: false
     label: "Experimental · Discord auto-join"
     description: Let /talk join connect to the voice channel you are in when the bot is not in one yet. Only for users in TALK_DISCORD_OPERATOR_USER_IDS. Off keeps today's behavior (run /voice join first).
+  lanes_blackboard:
+    type: bool
+    default: false
+    label: "Experimental · Lanes blackboard"
+    description: Keep a per-call context board of the few conclusions that matter, which the voice can read with one tool. Unconfirmed drafts stay off it, and interrupting the voice cancels results from work started before the interruption. Off keeps today's tools and behavior.
   cascade_tts:
     type: str
     choices: [elevenlabs, openai]

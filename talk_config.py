@@ -1219,6 +1219,30 @@ def discord_auto_join() -> bool:
     return saved is True
 
 
+def lanes_blackboard() -> bool:
+    """Experimental: keep a per-call results blackboard with epochs.
+
+    Off by default, so tools, barge-in and delegated runs behave exactly as
+    before. ``TALK_LANES_BLACKBOARD`` wins when set (junk refuses); otherwise
+    the plugin setting ``lanes_blackboard``.
+    """
+
+    raw = (_talk_env_get("TALK_LANES_BLACKBOARD") or "").strip().lower()
+    if raw:
+        if raw in {"1", "true", "yes", "on"}:
+            return True
+        if raw in {"0", "false", "no", "off"}:
+            return False
+        raise TalkConfigError(
+            f"TALK_LANES_BLACKBOARD '{raw}' is not a switch: use 1/true/on or 0/false/off"
+        )
+    try:
+        saved = plugin_setting("lanes_blackboard")
+    except Exception:  # noqa: BLE001 - an unreadable setting keeps today's behaviour
+        return False
+    return saved is True
+
+
 def agent_timeout_s() -> int:
     """Wall-clock budget for one detached background agent run.
 
@@ -1487,6 +1511,7 @@ __all__ = [
     "elevenlabs_voice_settings",
     "get_hermes_home",
     "identity_include",
+    "lanes_blackboard",
     "memory_search_timeout_s",
     "realtime_model_compatibility",
     "realtime_model_valid",

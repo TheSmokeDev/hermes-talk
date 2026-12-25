@@ -52,8 +52,9 @@ from contextvars import copy_context
 from typing import Any
 
 try:
-    from . import talk_config
+    from . import talk_blackboard, talk_config
 except ImportError:  # pragma: no cover - flat-module fallback (Hermes file-path load)
+    import talk_blackboard
     import talk_config
 
 _log = logging.getLogger(__name__)
@@ -394,7 +395,9 @@ def detach_owner() -> None:
 
     global _OWNER
     with _OWNER_LOCK:
-        _OWNER = None
+        gone, _OWNER = _OWNER, None
+    if gone is not None:  # the call ended: its context board goes with it
+        _blackboard_hook(talk_blackboard.note_call_end, gone.get("talkSessionId"))
 
 
 def current_owner() -> dict | None:
@@ -769,6 +772,9 @@ def start_run(
         # Evict AFTER inserting so the cap holds for the registry as it now
         # stands; the entry just added is running, so it is never a candidate.
         _evict_locked()
+    # Experimental lanes blackboard: remember the epoch this run was dispatched
+    # under BEFORE its worker can finish. A no-op while the toggle is off.
+    _blackboard_hook(talk_blackboard.note_dispatch, ticket.get("talkSessionId"), run_id, label)
     context = copy_context()
     thread = threading.Thread(
         target=context.run,
@@ -866,7 +872,19 @@ def finish_run(run_id: int, status: str, output: str, *, meta: dict | None = Non
         run["updated"] = time.time()
         tee = _terminal_tee_locked(run_id, run)
     _append_history(tee)
+    _blackboard_hook(
+        talk_blackboard.note_result, tee["ticket"].get("talkSessionId"), run_id, status, output
+    )
     return True
+
+
+def _blackboard_hook(hook: Callable[..., Any], *args: Any) -> None:
+    """Call one Experimental blackboard hook; it can never fail a run."""
+
+    try:
+        hook(*args)
+    except Exception as exc:  # noqa: BLE001 - an experimental board must not break the registry
+        _log.debug("lanes blackboard hook failed: %s: %s", type(exc).__name__, exc)
 
 
 def _terminal_tee_locked(run_id: int, run: dict) -> dict:

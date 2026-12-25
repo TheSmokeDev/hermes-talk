@@ -60,6 +60,7 @@ try:
         talk_apiserver,
         talk_approvals,
         talk_auth,
+        talk_blackboard,
         talk_config,
         talk_progress,
         talk_runs,
@@ -71,6 +72,7 @@ except ImportError:  # pragma: no cover - flat-module fallback (Hermes file-path
     import talk_apiserver
     import talk_approvals
     import talk_auth
+    import talk_blackboard
     import talk_config
     import talk_progress
     import talk_runs
@@ -1783,6 +1785,7 @@ class HostAdapter:
                 # synchronous call could dead-air the call for ~6s on a slow
                 # server.
                 outcomes: queue.Queue = queue.Queue(maxsize=1)
+                _blackboard_stop(run)
 
                 def _post(_api_id: str = api_run_id) -> None:
                     try:
@@ -1811,6 +1814,8 @@ class HostAdapter:
                                 _rid, tee=True, stop_result="no answer from the server"
                             )
                             return
+                        if late_kind == "err":
+                            _blackboard_stop(run, stopped=False)
                         talk_runs.annotate_run(
                             _rid,
                             tee=True,
@@ -1826,6 +1831,7 @@ class HostAdapter:
                         "I'll have the receipt."
                     )
                 if kind == "err":
+                    _blackboard_stop(run, stopped=False)
                     return f"the stop didn't go through: {err}"
                 # 2xx = the server ACCEPTED the stop ("stopping"), not
                 # that the agent is gone — say the request, not the outcome.
@@ -1845,6 +1851,7 @@ class HostAdapter:
             # no remote status, so this is how it is announced as stopped
             # rather than failed (talk_runs.terminal_outcome).
             talk_runs.annotate_run(run_id, tee=True, stop_requested=True)
+            _blackboard_stop(run)
             if talk_runs.terminate_process(run_id):
                 # terminate() is a signal, not a wait — confirm within the
                 # bounded budget, and keep confirming off-thread past it
@@ -1883,6 +1890,7 @@ class HostAdapter:
                     f"Sent the stop for run {run.get('runId')} — it's winding "
                     "down; I'll have the death receipt next time you ask."
                 )
+            _blackboard_stop(run, stopped=False)
             talk_runs.annotate_run(run_id, tee=True, stop_requested=False)
             return (
                 "I couldn't stop that one — I don't hold a handle to its "
@@ -1906,6 +1914,21 @@ class HostAdapter:
             f"Asked {target} to stop — it winds down at its next step, "
             "and any note it hadn't read is dropped."
         )
+
+
+def _blackboard_stop(run: dict, *, stopped: bool = True) -> None:
+    """Experimental lanes blackboard: refuse a stopped run's writes, or undo that."""
+
+    try:
+        call_id = (run.get("ticket") or {}).get("talkSessionId")
+        run_id = int(run["runId"])
+        talk_blackboard.on_stop_work(call_id, run_id, stopped)
+        now = None if stopped else talk_runs.get_run(run_id)
+        if now is not None and now["status"] in talk_runs.TERMINAL_STATUSES:
+            # It finished while the failed stop was refusing its result.
+            talk_blackboard.note_result(call_id, run_id, now["status"], now["output"])
+    except Exception as exc:  # noqa: BLE001 - an experimental board must not break stop_work
+        _log.debug("lanes blackboard stop note failed: %s", exc)
 
 
 _HOST = HostAdapter()

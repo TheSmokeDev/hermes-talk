@@ -170,7 +170,9 @@ def test_experimental_settings_ship_off_and_on_auto(config_schema):
     assert tuple(backend["choices"]) == talk_config.TALK_CASCADE_TTS_PROVIDERS
     for key in ("cascade_openai_base_url", "cascade_openai_model", "cascade_openai_voice"):
         assert config_schema[key]["default"] == ""
-    for key in ("discord_auto_join", "cascade_tts", "cascade_openai_base_url"):
+    board = config_schema["lanes_blackboard"]
+    assert board["type"] == "bool" and board["default"] is False
+    for key in ("discord_auto_join", "lanes_blackboard", "cascade_tts", "cascade_openai_base_url"):
         assert config_schema[key]["label"].startswith("Experimental · ")
 
 
