@@ -155,6 +155,7 @@ def test_experimental_settings_ship_off_and_on_auto(config_schema):
 
     import talk_config
 
+    assert config_schema["desktop_live"]["default"] is False
     assert config_schema["journal_enabled"]["default"] is False
     assert config_schema["echo_enabled"]["default"] is False
     assert config_schema["echo_enabled"]["label"] == "Use saved Echo"

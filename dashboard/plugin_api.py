@@ -611,6 +611,14 @@ async def talk_status(request: Request) -> dict:
     }
 
 
+def _desktop_live_selected() -> bool:
+    """Allow a Desktop-only subscription trial without changing other surfaces."""
+    mode = _resolve_voice_mode()
+    return mode == "live" or (
+        mode == "native" and talk_config.plugin_setting("desktop_live") is True
+    )
+
+
 @router.post("/desktop/live/session")
 async def desktop_live_session(request: Request) -> dict:
     """Negotiate audio only; Desktop uses its captured gateway for task actions.
@@ -619,7 +627,7 @@ async def desktop_live_session(request: Request) -> dict:
     The existing host authentication and optional Talk gate remain mandatory.
     """
     require_dashboard_auth(request)
-    if _resolve_voice_mode() != "live":
+    if not await asyncio.to_thread(_desktop_live_selected):
         raise HTTPException(status_code=409, detail="Select GPT-Live before connecting this lane.")
     if talk_dashboard_tasks.context_support().get("supported"):
         raise HTTPException(status_code=409, detail="Use the attached task for GPT-Live.")
@@ -652,7 +660,7 @@ async def desktop_status(request: Request) -> dict:
     The browser's existing task-bound status keeps its separate auth contract.
     """
     require_dashboard_auth(request)
-    if _resolve_voice_mode() != "live":
+    if not await asyncio.to_thread(_desktop_live_selected):
         return await talk_status(request)
     continuity = talk_dashboard_tasks.context_support()
     if continuity.get("supported"):

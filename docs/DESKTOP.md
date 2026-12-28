@@ -62,9 +62,12 @@ dashboard's legacy Talk does, on either Desktop lane:
 - **OpenAI Realtime works** (`TALK_VOICE_MODE=native`). Talk runs as its own
   session rather than inside this conversation's history.
 - **GPT-Live can use your Hermes Codex sign-in** on a host with the Desktop
-  gateway and signed-in plugin requests. Open a saved conversation, set
-  `TALK_VOICE_MODE=live` and leave `TALK_LIVE_AUTH=subscription`. Restart
-  the backend after changing the profile. The panel shows **GPT-Live · ChatGPT**.
+  gateway and signed-in plugin requests. With the default native voice mode,
+  enable **Experimental · GPT-Live in Desktop** under **Plugins → Hermes Talk →
+  Settings**. This selects Live only for Desktop on hosts without task context.
+  The dashboard, terminal and Discord keep their voice settings. Leave
+  `TALK_LIVE_AUTH=subscription` and open Talk in a saved conversation.
+  The panel shows **GPT-Live · ChatGPT**.
   Connecting verifies the sign-in. No API key is used on this path.
 - Desktop sends up to 12 recent user and assistant messages (12,000 characters)
   to GPT-Live as conversation context. When a spoken request needs Hermes, Talk

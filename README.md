@@ -311,12 +311,14 @@ what, from the CHANGELOG credit lines and merged pull requests.
 
 ### Code and features
 
+- [@Petri-Hub](https://github.com/Petri-Hub) traced unexpected post-call reviews and made Talk respect the host’s review setting ([#294](https://github.com/TheSmokeDev/hermes-talk/pull/294)).
+- [@gocoelho](https://github.com/gocoelho) fixed local playback speed and pitch with a 24 kHz audio declaration and verified the result on real hardware ([#281](https://github.com/TheSmokeDev/hermes-talk/pull/281)).
 - [@Philibergus](https://github.com/Philibergus): the call journal, the spoken-language settings, one sign-in for the dashboard Talk tab, and the fix that brought back its token field (0.24.0).
 - [@tancou](https://github.com/tancou): profile context for background work, Discord playback completion, honest run outcomes (0.24.0), the CI race fix (0.23.1), and OpenAI-style list envelopes in REST discovery (0.23.0).
 - [@Akm0d](https://github.com/Akm0d): per-profile settings, keys and Discord bot on multiplexed gateways (0.24.0).
 - Kiven ([@abaichuan1017](https://github.com/abaichuan1017)): a bounded, shared capability-catalog probe, so a stuck registry no longer pins the caller (0.24.0).
 - [@computator1200](https://github.com/computator1200): the experimental Twilio phone server (0.24.0).
-- [@patrickhaahr](https://github.com/patrickhaahr): the Amazon Echo surface (0.24.0).
+- [@patrickhaahr](https://github.com/patrickhaahr): the Amazon Echo surface (0.24.0), physical Echo 2 testing and the room microphone feedback behind the far-field default ([#226](https://github.com/TheSmokeDev/hermes-talk/pull/226)).
 - [@zoidypuh](https://github.com/zoidypuh): Grok's expanded built-in voice list and the xAI speech-tag reference (0.22.0).
 - [@gabrieljudah](https://github.com/gabrieljudah): the presence bus that lets another surface mirror or drive a call (0.22.0, [#171](https://github.com/TheSmokeDev/hermes-talk/pull/171)).
 - [@HearthCore](https://github.com/HearthCore): worked out why Desktop Talk could never connect on a stock Hermes host, and made it connect ([#170](https://github.com/TheSmokeDev/hermes-talk/pull/170), 0.21.1).
@@ -331,7 +333,9 @@ what, from the CHANGELOG credit lines and merged pull requests.
 
 ### Bug reports
 
-[@gocoelho](https://github.com/gocoelho) (#227, #228, #229),
+[@gocoelho](https://github.com/gocoelho) (#227, #228, #229, #280, #282, #283),
+[@Petri-Hub](https://github.com/Petri-Hub) (#293),
+[@samarthputhraya](https://github.com/samarthputhraya) (#290),
 [@marcablanca](https://github.com/marcablanca) (#236),
 [@rmccaincns](https://github.com/rmccaincns) (#239),
 [@JoshCollis](https://github.com/JoshCollis) (#202),

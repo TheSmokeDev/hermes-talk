@@ -430,11 +430,11 @@ export function DesktopTalkView(props) {
         h('p', { className: 'htd-alert-title' }, localTerminal
           ? 'Desktop uses OpenAI Realtime. Run hermes talk in the terminal to use your local voice server.'
           : status?.desktopLive
-        ? ({ subscription_required: 'This host needs a Codex subscription for GPT-Live.',
-             credential_broker_unavailable: 'This host cannot use the Hermes Codex sign-in for GPT-Live.',
-             invalid_live_config: 'Check the GPT-Live model and voice settings.' })[status.desktopLive.reason]
-             || 'GPT-Live is unavailable on this host.'
-        : "Talk isn't ready on this connection."),
+            ? ({ subscription_required: 'This host needs a Codex subscription for GPT-Live.',
+                 credential_broker_unavailable: 'This host cannot use the Hermes Codex sign-in for GPT-Live.',
+                 invalid_live_config: 'Check the GPT-Live model and voice settings.' })[status.desktopLive.reason]
+                 || 'GPT-Live is unavailable on this host.'
+            : "Talk isn't ready on this connection."),
         !ready && button('Check connection', () => void refresh(),
           { variant: 'outline', size: 'sm', disabled: busy })),
 

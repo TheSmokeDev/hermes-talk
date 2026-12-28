@@ -16,6 +16,7 @@ named rather than smoothed.
 ### Added
 - GPT-Live can use a saved Desktop conversation on Hermes hosts with a Codex
   sign-in and gateway but no task-context helper. The host handles OAuth.
+  Enable **Experimental · GPT-Live in Desktop** to try it in Desktop alone.
   API billing still requires an explicit selection and an attached task.
 
 ### Changed

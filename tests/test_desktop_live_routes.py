@@ -275,6 +275,24 @@ def test_stock_api_selection_does_not_borrow_a_subscription(monkeypatch, isolate
     assert isolated_route.calls == []
 
 
+def test_desktop_only_opt_in_leaves_dashboard_and_terminal_native(monkeypatch, isolated_route):
+    monkeypatch.setenv("TALK_VOICE_MODE", "native")
+    monkeypatch.setattr(api.talk_config, "plugin_setting", {"desktop_live": True}.get)
+    monkeypatch.setattr(api, "_input_capabilities", lambda _: {})
+    monkeypatch.setattr(api, "_warm_agent_lane", lambda: "unavailable")
+    monkeypatch.setattr(api.talk_auth, "auth_status", lambda: {"configured": False})
+    assert call(api.desktop_status, request())["voiceMode"] == "live"
+    assert call(api.talk_status, request())["voiceMode"] == "native"
+    assert api.talk_config.voice_mode() == "native"
+    assert call(api.desktop_live_session, request(body={"sdp": SDP}))["ok"]
+    assert len(isolated_route.calls) == 1
+    monkeypatch.setattr(api.talk_config, "plugin_setting", {"desktop_live": False}.get)
+    with pytest.raises(api.HTTPException) as refusal:
+        call(api.desktop_live_session, request(body={"sdp": SDP}))
+    assert refusal.value.status_code == 409
+    assert len(isolated_route.calls) == 1
+
+
 def test_desktop_status_preserves_native_status_behavior(monkeypatch):
     monkeypatch.setenv("TALK_VOICE_MODE", "native")
     calls = []
