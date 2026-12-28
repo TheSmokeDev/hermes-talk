@@ -13,6 +13,11 @@ named rather than smoothed.
 
 ## [Unreleased]
 
+### Added
+
+- `TALK_AGENT_SESSION=conversation` keeps one agent session for every job started
+  from the same channel or thread. Off by default (#297).
+
 ## [0.26.0] — 2026-12-28
 
 Try GPT-Live in a saved Desktop chat with your Hermes Codex sign-in. The
