@@ -13,6 +13,12 @@ named rather than smoothed.
 
 ## [Unreleased]
 
+## [0.26.0] — 2026-12-28
+
+Try GPT-Live in a saved Desktop chat with your Hermes Codex sign-in. The
+optional OpenAI speech provider moves to Realtime ahead of the January 6
+shutdown. Thanks to everyone who contributed fixes and tested on real hardware.
+
 ### Added
 - GPT-Live can use a saved Desktop conversation on Hermes hosts with a Codex
   sign-in and gateway but no task-context helper. The host handles OAuth.
@@ -20,6 +26,12 @@ named rather than smoothed.
   API billing still requires an explicit selection and an attached task.
 
 ### Changed
+- The optional `talk_openai` TTS provider now requests `gpt-realtime-2.1-mini`
+  over a Realtime WebSocket. Old speech model pins migrate automatically.
+  Use a supported Realtime voice and speed. Compressed formats use FFmpeg,
+  with WAV output when it is absent. Platform API billing stays separate
+  from subscription voice. Thanks to @samarthputhraya for reporting
+  [#290](https://github.com/TheSmokeDev/hermes-talk/issues/290).
 - GPT-Live voice calls now request `gpt-live-1.2-codex` on a Codex subscription
   and `gpt-live-1.2` with explicit API billing. Existing model pins still win.
   `hermes talk doctor --json` identifies the setting that selected the model.

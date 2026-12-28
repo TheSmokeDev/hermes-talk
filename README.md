@@ -37,6 +37,18 @@ behind it. Narration and sample conversations are for demonstration; the feature
 
 The original [dashboard demo](docs/dashboard.gif) is a real Realtime session recorded at v0.3.0.
 
+## New in 0.26.0
+
+Try **Experimental · GPT-Live in Desktop** in Hermes Talk’s plugin settings.
+With a compatible host, open a saved chat and use your Hermes Codex sign-in.
+The switch starts off and leaves other voice surfaces alone.
+[Desktop setup](docs/DESKTOP.md#hosts-without-task-context)
+
+If you use `talk_openai` for text to speech, upgrade before **January 6, 2027**.
+The optional speech provider now uses `gpt-realtime-2.1-mini` over the Realtime
+API. It still needs a paid Platform key. Existing model selections migrate
+automatically. [Voice and format changes](docs/OPERATING.md#openai-speech-hook-in-0260)
+
 ## New in 0.25.0
 
 In an unbound OpenAI Realtime call in Hermes Desktop, say **“slash”** to browse
@@ -95,8 +107,8 @@ Every version and what it shipped: [CHANGELOG.md](CHANGELOG.md).
 ## Install
 
 Use the pinned plugin install or upgrade command in the
-[0.25.0 release notes](https://github.com/TheSmokeDev/hermes-talk/releases/tag/v0.25.0).
-For Python microphone and speaker support, run `pip install "hermes-talk[audio]==0.25.0"`.
+[0.26.0 release notes](https://github.com/TheSmokeDev/hermes-talk/releases/tag/v0.26.0).
+For Python microphone and speaker support, run `pip install "hermes-talk[audio]==0.26.0"`.
 
 You need Python 3.11 or newer and a Hermes host at v0.23.0 or newer. GPT-Live,
 shared task attachment and Codex workers need extra host capabilities, listed
