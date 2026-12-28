@@ -794,19 +794,48 @@ _EXPERIMENTAL_LANGUAGE_CODES = {
 }
 
 
-def plugin_setting(key: str):
-    """Read the active Hermes profile's native Talk settings, when available."""
+def _host_config():
+    """The active Hermes profile's merged config, or ``None`` without a host."""
     try:
         from hermes_cli.config import load_config_readonly
     except ImportError:
         return None
 
-    value = load_config_readonly()
-    for part in ("plugins", "entries", "hermes-talk", "settings", key):
+    return load_config_readonly()
+
+
+def _host_setting(*path: str):
+    value = _host_config()
+    for part in path:
         if not isinstance(value, dict):
             return None
         value = value.get(part)
     return value
+
+
+def plugin_setting(key: str):
+    """Read the active Hermes profile's native Talk settings, when available."""
+    return _host_setting("plugins", "entries", "hermes-talk", "settings", key)
+
+
+def background_review_enabled() -> bool:
+    """Whether the host allows automatic reviews (``auxiliary.background_review.enabled``).
+
+    The transcript memory handoff is one more automatic review, so it follows
+    the host's switch instead of adding a second one (hermes-talk#293). Values
+    are read the way Hermes reads them, and a missing or unreadable setting
+    keeps the review on, as it does there.
+    """
+
+    try:
+        enabled = _host_setting("auxiliary", "background_review", "enabled")
+    except Exception:  # noqa: BLE001 - an unreadable setting keeps today's behaviour
+        return True
+    if enabled is None:
+        return True
+    if isinstance(enabled, str):
+        return enabled.strip().lower() in {"1", "true", "yes", "on"}
+    return bool(enabled)
 
 
 def _experimental_voice_language() -> str | None:

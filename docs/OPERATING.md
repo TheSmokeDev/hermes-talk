@@ -825,6 +825,14 @@ that prints status codes and the first event type, never the token.
 |---|---|---|
 | `HERMES_HOME` | platform default | Hermes resolves context override → process `HERMES_HOME` → platform default. Doctor compares host API results using the host's exact `Path(value)` semantics, including literal tilde/relative values and Windows defaults; it reports unknown provenance when those semantics cannot be established. Determines the state dir (`HERMES_HOME/state/`, home of `talk-runs.jsonl`) and is inherited by spawned children. |
 
+One Hermes `config.yaml` setting also applies to Talk.
+`auxiliary.background_review.enabled: false` turns off Hermes's automatic
+reviews, and with them the transcript review Talk starts after a terminal or
+Discord session. Talk then writes no transcript file for that review. The value
+is read for each session, so a change needs no restart. If it is missing or
+unreadable, the review stays on. Transcripts that were already waiting stay in
+`HERMES_HOME/state/talk-transcripts/` until reviews are on again.
+
 (One internal: the presence of `PYTEST_CURRENT_TEST` disables the durable
 run-history tee so test suites can't write into a real Hermes home.)
 
