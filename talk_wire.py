@@ -135,6 +135,7 @@ def build_session_payload(
     text_output: bool = False,
     transcription_languages: tuple[str, ...] | None = None,
     transcription_prompt: str | None = None,
+    noise_reduction: str | None = None,
 ) -> dict:
     """OpenAI Realtime session config — server VAD, barge-in enabled.
 
@@ -155,10 +156,16 @@ def build_session_payload(
         transcription_languages = talk_config.transcription_languages()
         if transcription_prompt is None:
             transcription_prompt = talk_config.transcription_prompt()
+    if noise_reduction is None:
+        noise_reduction = talk_config.noise_reduction()
+    elif noise_reduction not in talk_config.OPENAI_NOISE_REDUCTION_MODES:
+        raise ValueError(f"unsupported OpenAI noise reduction mode: {noise_reduction!r}")
 
     audio: dict = {
         "input": {
-            "noise_reduction": {"type": "near_field"},
+            "noise_reduction": (
+                None if noise_reduction == "off" else {"type": noise_reduction}
+            ),
             "turn_detection": encode_turn_detection(
                 turn_detection,
                 automatic_response=automatic_response,
@@ -239,6 +246,7 @@ def mint_ephemeral_session(
     text_output: bool = False,
     transcription_languages: tuple[str, ...] | None = None,
     transcription_prompt: str | None = None,
+    noise_reduction: str | None = None,
 ) -> TalkSessionDescriptor:
     """Mint an ephemeral Realtime client secret for one client session.
 
@@ -260,6 +268,7 @@ def mint_ephemeral_session(
         turn_detection=turn_detection,
         transcription_languages=transcription_languages,
         transcription_prompt=transcription_prompt,
+        noise_reduction=noise_reduction,
     )
     payload = post_client_secret(auth_token, session)
     secret, expires_at_ms = parse_client_secret(payload)
