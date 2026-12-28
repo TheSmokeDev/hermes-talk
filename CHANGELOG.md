@@ -56,6 +56,10 @@ named rather than smoothed.
   update. huggingface/speech-to-speech falls back to its 16 kHz pipeline rate
   when the client states no format, so replies played 1.5x fast and pitched up,
   and the 24 kHz microphone was read 1.5x slow. Contributed by @gocoelho.
+- The transcript review after a call now follows Hermes's own
+  `auxiliary.background_review.enabled`. With it off, Talk starts no review and
+  writes no transcript file for one. If you turned Hermes's reviews off but
+  relied on Talk's, turn the setting back on. Contributed by @Petri-Hub (#293).
 
 ## [0.25.0] — 2026-11-21
 

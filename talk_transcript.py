@@ -20,6 +20,11 @@ from contextlib import suppress
 from contextvars import copy_context
 from pathlib import Path
 
+try:
+    from . import talk_config
+except ImportError:  # pragma: no cover - flat-module fallback (Hermes file-path load)
+    import talk_config
+
 _log = logging.getLogger(__name__)
 MIN_TURNS = 2
 MIN_CHARS = 200
@@ -210,12 +215,16 @@ class TranscriptCapture:
         self.path = self._root / f"{uuid.uuid4().hex}.jsonl"
         self._finished = False
         self._lease: _Lease | None = None
+        # The review is the file's only reader, so without one nothing is written.
+        self._enabled = talk_config.background_review_enabled()
         with _ACTIVE_LOCK:
             _ACTIVE_TRANSCRIPTS.add(self.path)
 
     def append_turn(self, role: str, text: str) -> None:
         """Write and close one row so a force-kill loses no completed turns."""
 
+        if not self._enabled:
+            return
         if (
             not isinstance(role, str)
             or role not in {"user", "assistant"}
@@ -504,6 +513,9 @@ def sweep_transcripts(
     # A detached review may outlive the process that held its claim's lease.
     # Its own teardown must not reclaim that transcript and launch another review.
     if os.environ.get(REVIEW_CHILD_ENV) == "1":
+        return
+    # Unread transcripts stay on disk: switching reviews back on picks them up.
+    if not talk_config.background_review_enabled():
         return
 
     try:
