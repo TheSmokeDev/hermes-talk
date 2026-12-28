@@ -1,9 +1,8 @@
 """Run the upstream Hermes plugin_guard scanner against this repository.
 
-The workflow downloads ``hermes_cli/plugins_install_scan.py`` and its
-context module, plus ``tools/skills_guard.py``, its credential helper, and
-``tools/threat_patterns.py`` from one resolved upstream commit into a directory
-OUTSIDE this checkout. Legacy local scanner layouts remain supported.
+The workflow checks out the scanner and its supporting Python packages
+at one resolved upstream commit OUTSIDE the plugin directory. Legacy
+local scanner layouts remain supported.
 This script then runs that scanner over the checkout and
 fails unless the scan comes back with zero critical and zero high
 findings — the two tiers upstream treats as blocking (dangerous) or
