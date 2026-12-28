@@ -52,6 +52,8 @@ named rather than smoothed.
 - Documented the `huggingface/speech-to-speech#870` announcement-hoisting limit
   in `docs/LOCAL.md` and replaced the stale reference to a nonexistent bundled
   multi-turn check script (#282). Reported by @gocoelho.
+- In native mode with `TALK_PROVIDER=local`, the Desktop panel identifies
+  OpenAI Realtime as its provider and points to `hermes talk` for local voice.
 - The local lane now declares 24 kHz PCM for input and output in its session
   update. huggingface/speech-to-speech falls back to its 16 kHz pipeline rate
   when the client states no format, so replies played 1.5x fast and pitched up,

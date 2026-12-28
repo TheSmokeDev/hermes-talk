@@ -313,6 +313,7 @@ export function DesktopTalkView(props) {
   const captions = (props.transcript || []).filter(row => typeof row?.text === 'string' && row.text.length);
   const voices = (status?.voices || []).filter(name => typeof name === 'string');
   const notice = desktopTalkNotice(error, needsToken, lane);
+  const localTerminal = status?.terminalProvider === 'local' && status.voiceMode === 'native';
   // A host without task context cannot bind a conversation, list recipients or
   // switch conversations. Its refusals are expected, so they are not errors here.
   const taskContext = status?.taskContinuity?.supported !== false;
@@ -424,15 +425,18 @@ export function DesktopTalkView(props) {
         h('summary', null, 'Details'),
         notice.title && notice.title !== notice.text && h('p', { className: 'htd-text' }, notice.text),
         notice.code && h('p', { className: 'htd-text' }, 'Error code: ' + notice.code))),
-    !ready && !loading && !notice && h('div', { className: 'htd-alert', 'data-tone': 'info' },
-      h('p', { className: 'htd-alert-title' }, status?.desktopLive
+    !loading && !notice && (!ready || (localTerminal && !active && !starting)) &&
+      h('div', { className: 'htd-alert', 'data-tone': 'info' },
+        h('p', { className: 'htd-alert-title' }, localTerminal
+          ? 'Desktop uses OpenAI Realtime. Run hermes talk in the terminal to use your local voice server.'
+          : status?.desktopLive
         ? ({ subscription_required: 'This host needs a Codex subscription for GPT-Live.',
              credential_broker_unavailable: 'This host cannot use the Hermes Codex sign-in for GPT-Live.',
              invalid_live_config: 'Check the GPT-Live model and voice settings.' })[status.desktopLive.reason]
              || 'GPT-Live is unavailable on this host.'
         : "Talk isn't ready on this connection."),
-      button('Check connection', () => void refresh(),
-        { variant: 'outline', size: 'sm', disabled: busy })),
+        !ready && button('Check connection', () => void refresh(),
+          { variant: 'outline', size: 'sm', disabled: busy })),
 
     captions.length > 0 && h('section', { className: 'htd-section', 'aria-label': 'Live captions' },
       h('h3', { className: 'htd-section-label' }, 'Captions'),
