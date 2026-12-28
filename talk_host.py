@@ -678,7 +678,7 @@ def _detached_agent_worker(task: str, binary: str) -> Any:
     return worker
 
 
-def _api_server_worker(task: str, *, session_id: str | None) -> Any:
+def _api_server_worker(task: str, *, session_id: str | None, one_off: bool = False) -> Any:
     """Build the worker that runs one api_server agent run to completion.
 
     Runs on a :mod:`talk_runs` thread, which is the only place blocking is
@@ -694,7 +694,9 @@ def _api_server_worker(task: str, *, session_id: str | None) -> Any:
     at dispatch time, so a knob set after import is honoured by the next run.
     """
 
-    session_key = talk_config.session_key()
+    # Memory lookups stay one-off: anyone in the channel can start them.
+    conversation = None if one_off else talk_config.conversation_session_key()
+    session_key = conversation or talk_config.session_key()
 
     def worker(run_id: int) -> str:
         talk_runs.annotate_run(run_id, lane=LANE_API_SERVER)
@@ -1259,7 +1261,7 @@ class HostAdapter:
         )
         try:
             run_id = talk_runs.start_run(
-                "agent", label, _api_server_worker(prompt, session_id=None)
+                "agent", label, _api_server_worker(prompt, session_id=None, one_off=True)
             )
         except talk_runs.RoutingUnavailable as exc:
             # Refused BEFORE anything ran, so say that rather than implying a
