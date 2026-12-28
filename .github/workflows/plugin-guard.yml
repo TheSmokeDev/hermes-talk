@@ -33,22 +33,15 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Resolve the upstream scanner commit
-        id: scanner
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          sha="$(gh api repos/NousResearch/hermes-agent/commits/main --jq .sha)"
-          echo "pinning plugin_guard to NousResearch/hermes-agent@${sha}"
-          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
-
+      # Review the scanner and its sparse dependencies together when updating
+      # the immutable revision. Every trigger runs the same upstream code.
       # Keep upstream code outside the scan target. The scanner imports the
       # host's Git resolver, plugin configuration and approval modules.
       - name: Check out the pinned Hermes scanner and its dependencies
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: NousResearch/hermes-agent
-          ref: ${{ steps.scanner.outputs.sha }}
+          ref: c3f3bbcda47e50b2b066654bd753cedeb1bfbcc0
           path: plugin-guard
           persist-credentials: false
           sparse-checkout-cone-mode: false
