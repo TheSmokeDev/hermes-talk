@@ -89,6 +89,7 @@ def _read_messages(session_id: str) -> list[tuple[str, str]]:
         # Hermes continues a chat in a new session when it summarizes a long one.
         rows = reader.messages.read_transcript(reader.lineage.tip(session_id))
 
+    # `text := ...` keeps the parsed text, so it is parsed once and empty messages are dropped.
     return [
         (row.role, text)
         for row in rows
@@ -99,7 +100,15 @@ def _read_messages(session_id: str) -> list[tuple[str, str]]:
 
 
 def _text(content) -> str:
-    """The text of a message, whose content is a list of parts when it has images."""
+    """The plain text of a message's ``content``, or ``""`` when it has none.
+
+    Hermes stores ``content`` in two shapes. Plain text is a string, and a message
+    with images is a list of parts, of which only the text ones are kept::
+
+        "make a sword"                                                 -> "make a sword"
+        [{"type": "text", "text": "like this"}, {"type": "image_url"}] -> "like this"
+        None                                                           -> ""
+    """
 
     if isinstance(content, list):
         content = " ".join(part.get("text") or "" for part in content if isinstance(part, dict))
@@ -110,15 +119,25 @@ def _text(content) -> str:
 
 
 def _fit(messages: list[tuple[str, str]], limit: int) -> str:
-    """Every message when they fit in ``limit``, otherwise the start and the latest."""
+    """Every message when they fit in ``limit``, otherwise the start and the latest.
+
+    A long chat comes out like this, in about ``limit`` characters::
+
+        first message, up to a quarter of the limit
+        [Some messages are shortened or left out here.]
+        latest messages, up to an eighth of the limit each
+    """
 
     lines = [_line(role, text) for role, text in messages]
 
+    # Each "+ 1" here and below is the line break after a line.
     if sum(len(line) + 1 for line in lines) <= limit:
         return "\n".join(lines)
 
     start = _line(*messages[0], max_chars=limit // 4)
     room = limit - len(start) - len(_GAP) - 2
+
+    # Walk back from the newest message until the next one doesn't fit.
     latest: list[str] = []
     for role, text in reversed(messages[1:]):
         line = _line(role, text, max_chars=limit // 8)
@@ -127,13 +146,22 @@ def _fit(messages: list[tuple[str, str]], limit: int) -> str:
         latest.append(line)
         room -= len(line) + 1
 
+    # They were collected newest first, so turn them back into reading order.
     return "\n".join([start, _GAP, *reversed(latest)])
 
 
 def _line(role: str, text: str, max_chars: int | None = None) -> str:
-    """One message as JSON, so its text cannot pass for another message or for the job."""
+    """One message as a single line of JSON, cut to ``max_chars`` when it is longer::
+
+        ("user", "make a sword")              -> {"role": "user", "text": "make a sword"}
+        ("user", "make a sword", max_chars=6) -> {"role": "user", "text": "make a…"}
+
+    JSON escapes line breaks and quotes, so a message always stays on its own line.
+    Its text cannot pass for another message, or for the job that comes after.
+    """
 
     if max_chars is not None and len(text) > max_chars:
         text = f"{text[:max_chars]}…"
 
+    # ensure_ascii=False keeps accents and emoji as written, instead of longer escape codes.
     return json.dumps({"role": role, "text": text}, ensure_ascii=False)
