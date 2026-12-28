@@ -444,8 +444,8 @@ set, with the validated model/voice choices, is in
 | Variable | Default | Effect / failure mode |
 |---|---|---|
 | `TALK_LIVE_AUTH` | `subscription` | GPT-Live billing: `subscription` or explicit `api`; no automatic paid fallback. |
-| `TALK_LIVE_SUBSCRIPTION_MODEL` / `TALK_LIVE_SUBSCRIPTION_VOICE` | `gpt-live-1-codex` / `cove` | Subscription-only Live settings; [validated choices](GPT-LIVE.md#choose-billing-and-voice). |
-| `TALK_LIVE_API_MODEL` / `TALK_LIVE_API_VOICE` | `gpt-live-1` / `marin` | API-only Live settings. |
+| `TALK_LIVE_SUBSCRIPTION_MODEL` / `TALK_LIVE_SUBSCRIPTION_VOICE` | `gpt-live-1.2-codex` / `cove` | Subscription-only Live settings; [validated choices](GPT-LIVE.md#choose-billing-and-voice). |
+| `TALK_LIVE_API_MODEL` / `TALK_LIVE_API_VOICE` | `gpt-live-1.2` / `marin` | API-only Live settings. |
 | `TALK_TASK_API_URL` / `TALK_TASK_TARGET` | unset | Authenticated Hermes dashboard origin and explicit terminal task; [attachment guide](GPT-LIVE.md#start-and-control-a-task). |
 
 ### Custom voice (cascade lane)

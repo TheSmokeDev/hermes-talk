@@ -13,6 +13,12 @@ named rather than smoothed.
 
 ## [Unreleased]
 
+### Changed
+- GPT-Live voice calls now request `gpt-live-1.2-codex` on a Codex subscription
+  and `gpt-live-1.2` with explicit API billing. Existing model pins still win.
+  `hermes talk doctor --json` identifies the setting that selected the model.
+  The default voice mode remains native.
+
 ### Fixed
 - The local lane now declares 24 kHz PCM for input and output in its session
   update. huggingface/speech-to-speech falls back to its 16 kHz pipeline rate

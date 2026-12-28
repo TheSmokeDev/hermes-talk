@@ -619,8 +619,11 @@ def _live_model_check() -> dict[str, Any] | None:
             "fail",
             f"GPT-Live configuration refused: {exc}",
             {"provider": "live", "validation_scope": "configuration-only"},
-            ("Fix TALK_LIVE_AUTH, TALK_LIVE_MODEL or TALK_LIVE_VOICE, then re-run.",),
+            ("Check TALK_LIVE_AUTH and the selected Live model and voice settings, then re-run.",),
         )
+    # Match resolve_live_config: a billing-specific pin wins over the shared alias.
+    model_key = f"TALK_LIVE_{live.auth_mode.upper()}_MODEL"
+    source = next((key for key in (model_key, "TALK_LIVE_MODEL") if key in os.environ), "default")
     return _check(
         "model",
         "pass",
@@ -631,11 +634,7 @@ def _live_model_check() -> dict[str, Any] | None:
             "auth_mode": live.auth_mode,
             "model": live.model,
             "voice": live.voice,
-            "source": (
-                "TALK_LIVE_MODEL"
-                if (talk_config._talk_env_get("TALK_LIVE_MODEL") or "").strip()
-                else "default"
-            ),
+            "source": source,
             "validation_scope": "configuration-only",
         },
     )
