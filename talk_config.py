@@ -477,22 +477,32 @@ def session_key() -> str | None:
     return (_talk_env_get("TALK_SESSION_KEY") or "").strip() or None
 
 
+def is_conversation_session() -> bool:
+    """Whether ``TALK_AGENT_SESSION`` keeps one agent session per conversation."""
+
+    return (_talk_env_get("TALK_AGENT_SESSION") or "").strip().lower() == "conversation"
+
+
 def conversation_session_key() -> str | None:
     """Key naming the chat a call was started from, or ``None``.
 
-    Only ``TALK_AGENT_SESSION=conversation`` turns it on. For a Discord thread
-    the host's chat id is the thread's own id, so each thread gets its own key.
+    Only set when :func:`is_conversation_session`. For a Discord thread the
+    host's chat id is the thread's own id, so each thread gets its own key.
     ``None`` also covers a call with no chat behind it, such as the terminal.
     """
 
-    if (_talk_env_get("TALK_AGENT_SESSION") or "").strip().lower() != "conversation":
+    if not is_conversation_session():
         return None
+
     try:
         from gateway.session_context import get_session_env
     except ImportError:
+        # Talk is running without Hermes (standalone install, CI): no chat to name.
         return None
+
     platform = str(get_session_env("HERMES_SESSION_PLATFORM") or "").strip().lower()
     chat_id = str(get_session_env("HERMES_SESSION_CHAT_ID") or "").strip()
+
     return f"talk:{platform}:{chat_id}" if platform and chat_id else None
 
 

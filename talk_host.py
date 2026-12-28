@@ -695,8 +695,8 @@ def _api_server_worker(task: str, *, session_id: str | None, one_off: bool = Fal
     """
 
     # Memory lookups stay one-off: anyone in the channel can start them.
-    conversation = None if one_off else talk_config.conversation_session_key()
-    session_key = conversation or talk_config.session_key()
+    conversation_key = None if one_off else talk_config.conversation_session_key()
+    session_key = conversation_key or talk_config.session_key()
 
     def worker(run_id: int) -> str:
         talk_runs.annotate_run(run_id, lane=LANE_API_SERVER)
