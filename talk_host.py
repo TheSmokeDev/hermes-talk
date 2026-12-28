@@ -739,9 +739,11 @@ def _api_server_worker(task: str, *, session_id: str | None, one_off: bool = Fal
                     run_id, api_run_id, payload, approval_generation
                 )
 
+        job = task if one_off else talk_chat_context.with_chat_context(task)
+
         try:
             return talk_apiserver.run_to_completion(
-                task if one_off else talk_chat_context.with_chat_context(task),
+                job,
                 session_id=session_id,
                 session_key=session_key,
                 on_start=_on_start,

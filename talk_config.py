@@ -1432,7 +1432,9 @@ def chat_context_chars() -> int:
     """
 
     raw = (_talk_env_get("TALK_CHAT_CONTEXT") or "").strip()
-    return int(raw) if raw.isascii() and raw.isdecimal() else 0
+    chars = int(raw) if raw.isascii() and raw.isdecimal() else 0
+
+    return chars
 
 
 def audio_input_device() -> str | None:

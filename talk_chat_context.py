@@ -58,6 +58,7 @@ def with_chat_context(task: str) -> str:
 
     if not messages:
         return task
+
     return f"{_INTRO}\n\n{_fit(messages, limit)}\n\nThe job:\n{task}"
 
 
@@ -73,7 +74,9 @@ def _chat_session_id() -> str:
     # id can belong to someone else's conversation. Only a bound chat makes it this call's.
     platform = get_session_env("HERMES_SESSION_PLATFORM")
     chat_id = get_session_env("HERMES_SESSION_CHAT_ID")
-    return get_session_env("HERMES_SESSION_ID") if platform and chat_id else ""
+    session_id = get_session_env("HERMES_SESSION_ID") if platform and chat_id else ""
+
+    return session_id
 
 
 def _read_messages(session_id: str) -> list[tuple[str, str]]:
@@ -99,7 +102,9 @@ def _text(content) -> str:
 
     if isinstance(content, list):
         content = " ".join(part.get("text") or "" for part in content if isinstance(part, dict))
-    return content.strip() if isinstance(content, str) else ""
+    text = content.strip() if isinstance(content, str) else ""
+
+    return text
 
 
 def _fit(messages: list[tuple[str, str]], limit: int) -> str:
@@ -127,4 +132,5 @@ def _line(role: str, text: str, max_chars: int | None = None) -> str:
 
     if max_chars is not None and len(text) > max_chars:
         text = f"{text[:max_chars]}…"
+
     return json.dumps({"role": role, "text": text}, ensure_ascii=False)
