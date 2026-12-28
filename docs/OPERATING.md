@@ -44,6 +44,43 @@ hermes talk
 
 ## Upgrade
 
+### OpenAI speech hook in 0.26.0
+
+This change applies when Hermes selects `tts.provider: talk_openai`.
+The built-in `openai` provider, transcription, third-party compatible TTS
+servers and Desktop GPT-Live use separate settings.
+
+[OpenAI retires the older speech models on January 6, 2027](https://developers.openai.com/api/docs/deprecations).
+Talk now sends one text message over a Realtime WebSocket and requests
+`gpt-realtime-2.1-mini`. Saved `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` settings
+(including the March and December 2025 snapshots) migrate at request time.
+No configuration file is rewritten.
+
+For an explicit selection, set these values in your existing Hermes profile.
+
+```yaml
+tts:
+  provider: talk_openai
+  model: gpt-realtime-2.1-mini
+  voice: cedar
+  speed: 1.0
+  output_format: wav
+```
+
+- This hook uses a paid Platform key. `TALK_OPENAI_API_KEY` takes precedence
+  over `OPENAI_API_KEY`. A blank scoped key stops the request. The hook never
+  uses the Codex subscription. Allow outbound WebSocket connections to
+  `wss://api.openai.com/v1/realtime`.
+- Choose a Realtime voice. If you pinned `nova`, `onyx` or `fable`, switch to
+  a supported voice such as `cedar` or `marin`. Speed ranges from 0.25 to 1.5.
+- WAV and raw PCM use 24 kHz mono signed 16-bit audio. MP3 (the default),
+  Ogg Opus, FLAC and AAC use FFmpeg on the host. Without FFmpeg, Talk returns
+  a path ending in `.wav`. Use that returned path. Failed or incomplete
+  responses raise an error before Talk writes an audio file.
+- [OpenAI’s speech guide](https://developers.openai.com/api/docs/guides/text-to-speech)
+  requires disclosing AI-generated speech to listeners. Check the full audio
+  against the source text when exact wording matters. Realtime can paraphrase.
+
 ### Versioned voice instructions for Git deployments
 
 An optional `TALK.md` next to `talk_identity.py` adds deployment-specific voice
