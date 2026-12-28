@@ -1,6 +1,6 @@
 # GPT-Live and task workers
 
-Hermes Talk 0.19.0 connects GPT-Live conversation to a selected Hermes task.
+Hermes Talk connects GPT-Live conversation to a selected Hermes task.
 That task can delegate to Hermes or an explicitly configured Codex worker while
 you keep talking. Voice, typed input, worker receipts and results share task
 ownership. Closing or switching voice does not cancel accepted background work.
@@ -15,7 +15,7 @@ recipients and recovery behavior are described in
 
 - Python 3.11 or newer, with dependencies installed in the Python environment
   used by the Hermes host and gateway.
-- A compatible Hermes build exposing authenticated task history, linked-child
+- For attached tasks, a compatible Hermes build exposing authenticated task history, linked-child
   execution/control and native attachment. Codex needs the profile-scoped
   `PluginContext.register_task_worker_provider` hook. Discord also needs trusted
   command invocation and speaker/audience proofs. A legacy-compatible host
@@ -32,7 +32,7 @@ recipients and recovery behavior are described in
 | Surface | Subscription audio | API audio | Dependencies |
 |---|---|---|---|
 | Dashboard | Browser WebRTC | Browser WebRTC | Base package on server; browser microphone permission |
-| Desktop Talk action | Renderer WebRTC | Renderer WebRTC | Matching microphone-ownership and pinned-routing host; [Desktop setup](DESKTOP.md) |
+| Desktop Talk action | Renderer WebRTC | Renderer WebRTC with an attached task | [Desktop setup](DESKTOP.md#hosts-without-task-context) |
 | Terminal | `aiortc` WebRTC | `aiohttp` WebSocket | `[audio,live]` for subscription; `[audio]` for API |
 | Discord | `aiortc` WebRTC | `aiohttp` WebSocket | `[live]` for subscription, host Discord voice dependencies |
 
@@ -50,18 +50,30 @@ to processes started from that terminal.
 ```dotenv
 TALK_VOICE_MODE=live
 TALK_LIVE_AUTH=subscription
-TALK_LIVE_SUBSCRIPTION_MODEL=gpt-live-1-codex
+TALK_LIVE_SUBSCRIPTION_MODEL=gpt-live-1.2-codex
 TALK_LIVE_SUBSCRIPTION_VOICE=cove
-TALK_LIVE_API_MODEL=gpt-live-1
+TALK_LIVE_API_MODEL=gpt-live-1.2
 TALK_LIVE_API_VOICE=marin
 ```
+
+For the default subscription setup, only `TALK_VOICE_MODE=live` is needed on a
+host with task support. Leave the model settings unset to follow future defaults.
+If you copied an older example, check the `model` entry in `hermes talk doctor --json`.
+Its `details.source` names any pin you need to change or unset to use 1.2.
+The check reports local configuration. Provider access is verified when you connect.
+Talk uses audio only, including with [GPT-Live 1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2).
+
+On Desktop without task context, sign in to OpenAI Codex in Hermes. The host
+sends the subscription request and keeps the credential. This mode requires
+the Desktop conversation gateway and the plugin's `requires_auth` declaration.
+The requested model appears under **Settings**.
 
 Run `codex login` (ChatGPT, not an API key) as the account running Talk for
 subscription authentication. Talk finds `codex` on `PATH`; `TALK_CODEX_BINARY`
 points at a specific binary. A missing CLI, a Codex login that is not ChatGPT, or
 a rejected call fails in that lane; **it never falls back to a paid API key**.
 
-### How a subscription call works
+### How a task-bound subscription call works
 
 Talk never holds the subscription token. For each call it starts one
 `codex app-server` child (API-key variables removed from its environment),
@@ -90,9 +102,9 @@ or public support bundles.
 |---|---|---|
 | `TALK_VOICE_MODE` | `native` | `native`, `cascade`, `live` |
 | `TALK_LIVE_AUTH` | `subscription` | `subscription`, `api` |
-| `TALK_LIVE_SUBSCRIPTION_MODEL` | `gpt-live-1-codex` | `gpt-live-1-codex`, `gpt-live-1-boulder-alpha` |
+| `TALK_LIVE_SUBSCRIPTION_MODEL` | `gpt-live-1.2-codex` | `gpt-live-1.2-codex`, `gpt-live-1.1-codex`, `gpt-live-1-codex`, `gpt-live-1-boulder-alpha` |
 | `TALK_LIVE_SUBSCRIPTION_VOICE` | `cove` | `arbor`, `breeze`, `cove`, `ember`, `juniper`, `maple`, `sol`, `spruce`, `vale` |
-| `TALK_LIVE_API_MODEL` | `gpt-live-1` | `gpt-live-1` |
+| `TALK_LIVE_API_MODEL` | `gpt-live-1.2` | `gpt-live-1.2`, `gpt-live-1.1`, `gpt-live-1` |
 | `TALK_LIVE_API_VOICE` | `marin` | `alloy`, `ash`, `ballad`, `beacon`, `bossa`, `cedar`, `cinder`, `coral`, `delta`, `echo`, `gleam`, `marin`, `meridian`, `quartz`, `ripple`, `sage`, `shimmer`, `stone`, `tempo`, `verse`, `vesper`, `willow` |
 
 Only the selected billing option's model/voice settings apply. The compatibility

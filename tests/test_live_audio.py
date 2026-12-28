@@ -8,12 +8,14 @@ import sys
 from fractions import Fraction
 from types import SimpleNamespace
 
-import httpx
 import pytest
 from test_live_config_protocol import fake_auth, setup_for
-from test_live_transport import SDP, Socket, aiohttp_peer
+from test_live_realtime import FakeCodexServer
+from test_live_transport import SDP
 
 import talk_live_audio as audio
+import talk_live_codex
+import talk_live_transport
 import talk_realtime as rt
 from talk_live_config import LiveConfig
 from talk_live_realtime import LiveRealtimeSession
@@ -88,18 +90,23 @@ def test_pyav_resamples_stereo_48k_to_mono_24k_without_plane_padding(media_modul
 def test_pcm_track_round_trips_through_aiortc_opus_and_talk_resampler(media_modules):
     async def run():
         rtc, av = media_modules
+        from aiortc.codecs import base
         from aiortc.codecs.opus import OpusDecoder, OpusEncoder
         from aiortc.jitterbuffer import JitterFrame
 
         track = audio.create_pcm_audio_track(rtc_module=rtc, av_module=av)
         track.append(array.array("h", [2000] * 4800).tobytes())
         encoder, decoder = OpusEncoder(), OpusDecoder()
+        # Newer aiortc senders pass an explicit RTP payload budget to the codec.
+        encode_options = {}
+        if hasattr(base, "EncoderConfig"):
+            encode_options["config"] = base.EncoderConfig(max_payload_size=1200)
         converter = audio.PcmOutputResampler(av_module=av)
         output = []
         timestamps = []
         for _ in range(10):
             frame = await track.recv()
-            payloads, timestamp = encoder.encode(frame)
+            payloads, timestamp = encoder.encode(frame, **encode_options)
             if payloads:
                 timestamps.append(timestamp)
             for payload in payloads:
@@ -131,6 +138,11 @@ class FakePeer:
 
         return decorate
 
+    def createDataChannel(self, name):
+        assert name == "oai-events"
+        self.sent = []
+        return SimpleNamespace(readyState="open", send=self.sent.append)
+
     def addTrack(self, track):
         self.track = track
 
@@ -160,7 +172,9 @@ class RemoteAudio:
         return await self.frames.get()
 
 
-def test_native_subscription_factory_negotiates_once_resamples_and_releases_peer(media_modules):
+def test_native_subscription_factory_negotiates_once_resamples_and_releases_peer(
+    media_modules, monkeypatch,
+):
     async def run():
         rtc, av = media_modules
         peer = FakePeer()
@@ -170,48 +184,44 @@ def test_native_subscription_factory_negotiates_once_resamples_and_releases_peer
             RTCPeerConnection=lambda: peer,
             RTCSessionDescription=lambda **values: SimpleNamespace(**values),
         )
-        socket = Socket(auto_start=False)
-        socket.emit({"type": "session.started", "session": {"expires_at": 9000}})
-        module, client, _ = aiohttp_peer(socket)
-        requests = []
+        provider = FakeCodexServer()
+        offers = []
 
-        def negotiate(request):
-            requests.append(request)
-            return httpx.Response(201, text=SDP, headers={"openai-session-id": "rtc_test"})
+        async def negotiate(sdp, setup, config, *, server):
+            offers.append(sdp)
+            assert setup.model == config.model == "gpt-live-1.2-codex"
+            return talk_live_codex.CodexLiveCall(provider, "thread-1", SDP, "rts_test")
 
-        async with httpx.AsyncClient(transport=httpx.MockTransport(negotiate)) as http:
-            session = LiveRealtimeSession(
-                auth=fake_auth(),
-                config=LiveConfig(),
-                http_client=http,
-                aiohttp_module=module,
-                rtc_module=fake_rtc,
-                av_module=av,
-            )
-            await session.connect(setup_for())
-            assert (await anext(session)).session_id == "rtc_test"
-            assert len(requests) == 1
-            assert client.calls[0][0] == "wss://api.openai.com/v1/live/rtc_test"
-            for name in ("session-id", "thread-id", "x-session-id"):
-                assert client.calls[0][1]["headers"][name] == requests[0].headers[name]
-            assert not socket.sent
-            await session.send([rt.AppendInputAudio(b"\x01\x00" * 480)])
-            frame = await peer.track.recv()
-            assert bytes(frame.planes[0]) == b"\x01\x00" * 480
-            incoming = RemoteAudio()
-            peer.callbacks["track"](incoming)
-            incoming.frames.put_nowait(stereo_frame(av))
-            event = await anext(session)
-            assert isinstance(event, rt.OutputAudio)
-            assert event.data and len(event.data) % 2 == 0
-            socket.emit({"type": "output_audio.delta", "audio": "AAAAAA=="})
-            socket.emit({"type": "input_transcript.added", "item": {"text": "caption"}})
-            assert isinstance(await anext(session), rt.Transcript)
-            await session.close()
-            assert session.finalized
-            assert peer.closed and socket.closed and client.closed
-            assert peer.track.readyState == "ended"
-            assert not session._transport._tasks
+        monkeypatch.setattr(talk_live_transport, "negotiate_codex_call", negotiate)
+        session = LiveRealtimeSession(
+            auth=fake_auth(), config=LiveConfig(), rtc_module=fake_rtc, av_module=av,
+        )
+        await session.connect(setup_for())
+        assert (await anext(session)).session_id == "rts_test"
+        assert offers == [SDP]
+        assert not peer.sent
+        await session.send([rt.AppendInputAudio(b"\x01\x00" * 480)])
+        frame = await peer.track.recv()
+        assert bytes(frame.planes[0]) == b"\x01\x00" * 480
+        incoming = RemoteAudio()
+        peer.callbacks["track"](incoming)
+        incoming.frames.put_nowait(stereo_frame(av))
+        event = await anext(session)
+        assert isinstance(event, rt.OutputAudio)
+        assert event.data and len(event.data) % 2 == 0
+        provider.notifications.put_nowait({
+            "method": "thread/realtime/transcript/delta",
+            "params": {"threadId": "thread-1", "role": "user", "delta": "caption"},
+        })
+        assert isinstance(await anext(session), rt.Transcript)
+        await session.send([rt.AppendLiveContext("note", kind="context")])
+        assert len(peer.sent) == 1 and "session.context.append" in peer.sent[0]
+        await session.close()
+        assert session.finalized
+        assert peer.closed and provider.closed
+        assert ("thread/realtime/stop", {"threadId": "thread-1"}) in provider.requests
+        assert peer.track.readyState == "ended"
+        assert not session._transport._tasks
 
     asyncio.run(run())
 

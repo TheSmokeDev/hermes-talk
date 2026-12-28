@@ -210,7 +210,7 @@ def test_negotiation_fences_the_thread_and_strips_api_keys(monkeypatch):
         assert start["prompt"] == "Host policy"
         assert start["clientManagedHandoffs"] is True
         assert start["includeStartupContext"] is False
-        assert "model" not in start
+        assert start["model"] == config.model == "gpt-live-1.2-codex"
         assert "paid-key" not in json.dumps(proc.received)
         await call.stop()
         assert sent(proc, "thread/realtime/stop")["params"] == {"threadId": "thread-1"}

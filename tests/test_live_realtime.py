@@ -81,6 +81,8 @@ def test_native_api_factory_end_to_end_sends_pcm_and_finalizes_usage():
         )
         await session.connect(setup_for(config))
         assert isinstance(await anext(session), rt.SessionReady)
+        assert socket.sent[0]["session"]["model"] == "gpt-live-1.2"
+        assert socket.sent[0]["session"]["delegation"] == {"type": "client"}
         await session.send([rt.AppendInputAudio(b"\x01\x00\x02\x00")])
         assert socket.sent[-1] == {"type": "session.input_audio.append", "audio": "AQACAA=="}
         socket.emit(

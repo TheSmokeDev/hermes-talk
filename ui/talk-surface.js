@@ -2088,6 +2088,9 @@ function createTalkSurface(SDK) {
   }
 
   function makeTransport(session, callbacks) {
+    if (session?.engine === "desktop-live-v1" && SDK.createLiveTransport) {
+      return SDK.createLiveTransport(TalkTransport, session, callbacks);
+    }
     return session && session.voiceMode === "live"
       ? new LiveTransport(session, callbacks) : new TalkTransport(session, callbacks);
   }
@@ -2535,10 +2538,10 @@ function createTalkSurface(SDK) {
         setError("Talk needs a browser with WebRTC and microphone access.");
         return;
       }
-      // GPT-Live always runs on a bound task. A surface that can bind one prepares
-      // it below; otherwise a task must already be chosen, and a host without task
-      // context has none to offer, so say that instead of asking for a choice.
-      if (status && status.voiceMode === "live" && !selectedTask && !taskBinding) {
+      // Desktop can use its captured public gateway conversation. Other Live
+      // surfaces still need an authorized task from the host's task catalog.
+      const desktopLive = !selectedTask && !taskBinding && SDK.canUseDesktopLive?.(status);
+      if (status && status.voiceMode === "live" && !selectedTask && !taskBinding && !desktopLive) {
         setError(status.taskContinuity?.supported === false
           ? "GPT-Live needs a Hermes host with task context support, which this host does not " +
             "report. Use OpenAI Realtime here (TALK_VOICE_MODE=native)."
@@ -2579,9 +2582,11 @@ function createTalkSurface(SDK) {
         }
         if (targetId) body.task = { target_id: targetId, tab_id: tabId.current,
           page_reference: pageReference() };
-        const session = await apiCall("/session", {
-          method: "POST", body: JSON.stringify(body), signal: controller.signal,
-        });
+        const session = desktopLive
+          ? await SDK.createLiveSession({ status, voice, signal: controller.signal })
+          : await apiCall("/session", {
+            method: "POST", body: JSON.stringify(body), signal: controller.signal,
+          });
         if (epoch !== connectionEpoch.current || controller.signal.aborted) {
           makeTransport(session, {}).stop();
           return;

@@ -47,7 +47,7 @@ in the Hermes dashboard **Talk** tab, and in [Hermes Desktop](docs/DESKTOP.md).
 
 **It rides your ChatGPT subscription. No API key required.**
 
-The realtime lanes are **OpenAI Realtime** (`gpt-realtime-2.1`, on your ChatGPT subscription through your Hermes Codex sign-in, `hermes auth add openai-codex`), **xAI Grok Voice** (`XAI_API_KEY`), and **Gemini Live** (which does need a `GEMINI_API_KEY` — free-tier AI Studio keys work); **GPT-Live** is selected separately by `TALK_VOICE_MODE=live` and runs `gpt-live-1-codex` on the ChatGPT subscription through the Codex CLI (`codex login`) or `gpt-live-1` on explicitly chosen API billing. Talk never holds a subscription token: Hermes signs the Realtime requests, and the Codex CLI owns the GPT-Live call. The `local` lane runs on your own model server with no key at all.
+The realtime lanes are **OpenAI Realtime** (`gpt-realtime-2.1`, on your ChatGPT subscription through your Hermes Codex sign-in, `hermes auth add openai-codex`), **xAI Grok Voice** (`XAI_API_KEY`), and **Gemini Live** (which does need a `GEMINI_API_KEY` — free-tier AI Studio keys work); **GPT-Live** is selected separately by `TALK_VOICE_MODE=live` and runs `gpt-live-1.2-codex` on the ChatGPT subscription through the Codex CLI (`codex login`) or `gpt-live-1.2` on explicitly chosen API billing. Talk never holds a subscription token: Hermes signs the Realtime requests, and the Codex CLI owns task-bound GPT-Live calls. Desktop Live in a saved chat without task context uses Hermes-signed requests. The `local` lane runs on your own model server with no key at all.
 
 Hermes Talk adds duplex voice to a Hermes install you already run. It is not a
 standalone assistant, and it doesn't replace Hermes's built-in turn-based voice
@@ -60,6 +60,18 @@ panel, switching coding chats by voice, Phone mode, Discord, Echo and the commun
 behind it. Narration and sample conversations are for demonstration; the features are real.
 
 The original [dashboard demo](docs/dashboard.gif) is a real Realtime session recorded at v0.3.0.
+
+## New in 0.26.0
+
+Try **Experimental · GPT-Live in Desktop** in Hermes Talk’s plugin settings.
+With a compatible host, open a saved chat and use your Hermes Codex sign-in.
+The switch starts off and leaves other voice surfaces alone.
+[Desktop setup](docs/DESKTOP.md#hosts-without-task-context)
+
+If you use `talk_openai` for text to speech, upgrade before **January 6, 2027**.
+The optional speech provider now uses `gpt-realtime-2.1-mini` over the Realtime
+API. It still needs a paid Platform key. Existing model selections migrate
+automatically. [Voice and format changes](docs/OPERATING.md#openai-speech-hook-in-0260)
 
 ## New in 0.25.0
 
@@ -127,7 +139,7 @@ Hermes-signed requests or the Codex CLI's own login. Install it by name:
 hermes plugins install hermes-talk --enable
 ```
 
-Needs Python ≥ 3.11 and Hermes Agent ≥ 0.23.0. GPT-Live on the subscription also
+Needs Python ≥ 3.11 and Hermes Agent ≥ 0.23.0. Task-bound GPT-Live on the subscription also
 needs the Codex CLI (`npm install -g @openai/codex`, then `codex login`). The
 standalone build on the `main` branch keeps every subscription lane, including
 the Grok subscription, and installs from GitHub as described in its README.
@@ -183,7 +195,7 @@ Desktop, send one message first so the conversation exists. See
 | Lane | How it authenticates | Default model | Surfaces |
 |---|---|---|---|
 | OpenAI Realtime (`TALK_PROVIDER=openai`, default) | ChatGPT subscription through the Hermes Codex sign-in (`hermes auth add openai-codex`; Hermes signs the request), or `TALK_OPENAI_API_KEY` / `OPENAI_API_KEY` | `gpt-realtime-2.1` | every surface |
-| GPT-Live (`TALK_VOICE_MODE=live`) | `TALK_LIVE_AUTH=subscription` (the default: the Codex CLI's own ChatGPT login through `codex app-server`; needs `npm install -g @openai/codex` and `codex login`) or explicitly chosen `api` billing; no automatic paid fallback | `gpt-live-1-codex` (subscription) / `gpt-live-1` (API) | terminal, Discord, dashboard, Desktop — on an explicit task |
+| GPT-Live (`TALK_VOICE_MODE=live`) | `TALK_LIVE_AUTH=subscription` (the default: the Codex CLI's own ChatGPT login through `codex app-server`; needs `npm install -g @openai/codex` and `codex login`) or explicitly chosen `api` billing; no automatic paid fallback | `gpt-live-1.2-codex` (subscription) / `gpt-live-1.2` (API) | terminal, Discord, dashboard and Desktop on an explicit task, plus [signed Desktop calls in a saved chat](docs/DESKTOP.md#hosts-without-task-context) |
 | xAI Grok Voice (`TALK_PROVIDER=grok`) | `TALK_XAI_API_KEY` / `XAI_API_KEY` (the SuperGrok / X Premium login returns once Hermes signs xAI requests for plugins) | `grok-voice-latest` | terminal + Discord |
 | Gemini Live (`TALK_PROVIDER=gemini`) | `GEMINI_API_KEY` / `TALK_GEMINI_API_KEY` — free-tier AI Studio keys work | `gemini-3.1-flash-live-preview` | terminal + `hermes realtime`; Discord refuses it for now |
 | Local models (`TALK_PROVIDER=local`) | none by default; any self-hosted OpenAI-Realtime-compatible server, e.g. [speech-to-speech](https://github.com/huggingface/speech-to-speech) with an Ollama LLM | the server's own | terminal (Discord not yet verified) |
@@ -221,7 +233,10 @@ What you would want to know before installing (catalog rule 13):
   reads, refreshes or stores a subscription token, and never reads
   `~/.codex/auth.json` or Hermes's `auth.json`.
 - **Background processes:** live voice keeps WebSocket/WebRTC connections open
-  for the call. GPT-Live on the subscription starts one `codex app-server`
+  for the call. The opt-in Desktop Live mode on hosts without task context
+  uses Hermes to sign requests to the undocumented ChatGPT Codex realtime
+  endpoint. This mode sends up to 12 recent chat messages as context.
+  Task-bound GPT-Live on the subscription starts one `codex app-server`
   child per call (stopped when the call ends) with the API-key variables
   removed from its environment. Talk reads only the names of your Codex MCP
   servers so it can switch them off for that call's fenced Codex thread; that
@@ -247,7 +262,7 @@ What you would want to know before installing (catalog rule 13):
 | Discord voice channel | `/voice join`, then `/talk join [TARGET]` |
 | Dashboard **Talk** tab | `hermes dashboard`, open the tab, press the voice button |
 | Desktop **Talk** button | open a conversation, **Talk**, **Start talking**; works on stock Desktop, with a floating window on the Talk-enabled build ([host lanes](docs/DESKTOP.md)) |
-| Amazon Echo (experimental) | `hermes talk echo HOST` with [echo-dot-assist](https://github.com/Gamer92000/echo-dot-assist)'s hassmic in Wyoming mode; each wake word starts a session. Not yet confirmed on physical Echo hardware ([setup](docs/OPERATING.md#amazon-echo--hassmic-over-wyoming)) |
+| Amazon Echo | `hermes talk echo HOST` with [echo-dot-assist](https://github.com/Gamer92000/echo-dot-assist)'s hassmic in Wyoming mode; each wake word starts a session. Confirmed on physical Echo hardware ([setup](docs/OPERATING.md#amazon-echo--hassmic-over-wyoming)) |
 
 ## Optional native Phone mode
 
@@ -385,12 +400,14 @@ what, from the CHANGELOG credit lines and merged pull requests.
 
 ### Code and features
 
+- [@Petri-Hub](https://github.com/Petri-Hub) traced unexpected post-call reviews and made Talk respect the host’s review setting ([#294](https://github.com/TheSmokeDev/hermes-talk/pull/294)).
+- [@gocoelho](https://github.com/gocoelho) fixed local playback speed and pitch with a 24 kHz audio declaration and verified the result on real hardware ([#281](https://github.com/TheSmokeDev/hermes-talk/pull/281)).
 - [@Philibergus](https://github.com/Philibergus): the call journal, the spoken-language settings, one sign-in for the dashboard Talk tab, and the fix that brought back its token field (0.24.0).
 - [@tancou](https://github.com/tancou): profile context for background work, Discord playback completion, honest run outcomes (0.24.0), the CI race fix (0.23.1), and OpenAI-style list envelopes in REST discovery (0.23.0).
 - [@Akm0d](https://github.com/Akm0d): per-profile settings, keys and Discord bot on multiplexed gateways (0.24.0).
 - Kiven ([@abaichuan1017](https://github.com/abaichuan1017)): a bounded, shared capability-catalog probe, so a stuck registry no longer pins the caller (0.24.0).
 - [@computator1200](https://github.com/computator1200): the experimental Twilio phone server (0.24.0).
-- [@patrickhaahr](https://github.com/patrickhaahr): the Amazon Echo surface (0.24.0).
+- [@patrickhaahr](https://github.com/patrickhaahr): the Amazon Echo surface (0.24.0), physical Echo 2 testing and the room microphone feedback behind the far-field default ([#226](https://github.com/TheSmokeDev/hermes-talk/pull/226)).
 - [@zoidypuh](https://github.com/zoidypuh): Grok's expanded built-in voice list and the xAI speech-tag reference (0.22.0).
 - [@gabrieljudah](https://github.com/gabrieljudah): the presence bus that lets another surface mirror or drive a call (0.22.0, [#171](https://github.com/TheSmokeDev/hermes-talk/pull/171)).
 - [@HearthCore](https://github.com/HearthCore): worked out why Desktop Talk could never connect on a stock Hermes host, and made it connect ([#170](https://github.com/TheSmokeDev/hermes-talk/pull/170), 0.21.1).
@@ -405,7 +422,9 @@ what, from the CHANGELOG credit lines and merged pull requests.
 
 ### Bug reports
 
-[@gocoelho](https://github.com/gocoelho) (#227, #228, #229),
+[@gocoelho](https://github.com/gocoelho) (#227, #228, #229, #280, #282, #283),
+[@Petri-Hub](https://github.com/Petri-Hub) (#293),
+[@samarthputhraya](https://github.com/samarthputhraya) (#290),
 [@marcablanca](https://github.com/marcablanca) (#236),
 [@rmccaincns](https://github.com/rmccaincns) (#239),
 [@JoshCollis](https://github.com/JoshCollis) (#202),

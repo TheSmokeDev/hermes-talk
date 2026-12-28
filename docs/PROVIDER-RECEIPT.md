@@ -1,7 +1,7 @@
 # Provider compatibility receipt
 
-The test suite is offline by design: every realtime session in `tests/` runs
-against a scripted transcript, never a socket. That is what keeps CI free of
+The test suite is offline by design. It uses scripted provider events, including
+a loopback WebSocket for the speech hook. That keeps CI free of
 secrets and flakes — and it means a provider changing its wire under us (a
 renamed event, a new close code, a model retired, an auth flow tightened)
 reaches us through a user, not a red build. This page is how that user
