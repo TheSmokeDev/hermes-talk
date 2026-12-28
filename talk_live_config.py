@@ -12,8 +12,14 @@ try:
 except ImportError:  # pragma: no cover - flat-module fallback
     import talk_auth
 
-SUBSCRIPTION_MODELS = ("gpt-live-1-codex", "gpt-live-1-boulder-alpha")
-API_MODELS = ("gpt-live-1",)
+# First in each list is the default for that billing mode. Older pins stay explicit.
+SUBSCRIPTION_MODELS = (
+    "gpt-live-1.2-codex",
+    "gpt-live-1.1-codex",
+    "gpt-live-1-codex",
+    "gpt-live-1-boulder-alpha",
+)
+API_MODELS = ("gpt-live-1.2", "gpt-live-1.1", "gpt-live-1")
 # OpenClaw 76378ddb, extensions/openai/realtime-quicksilver.ts (MIT).
 SUBSCRIPTION_VOICES = (
     "arbor",

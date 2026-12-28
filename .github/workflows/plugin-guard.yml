@@ -8,12 +8,7 @@ on:
   # ref by hand when event delivery drops.
   workflow_dispatch:
 
-# Least-privilege GITHUB_TOKEN. The job checks out this tree and reads scanner
-# files from a PUBLIC upstream repository through `gh api`; a token scoped to
-# contents:read on this repository can still read public repositories, and
-# the authenticated call is only there for the rate limit. Nothing is written
-# back to GitHub. Without this block the token inherits the repository
-# default, which can be read/write.
+# Read the plugin and the public Hermes scanner without retaining credentials.
 permissions:
   contents: read
 
@@ -28,49 +23,48 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the plugin
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: hermes-talk
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
 
-      - name: Resolve the upstream scanner commit
-        id: scanner
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          sha="$(gh api repos/NousResearch/hermes-agent/commits/main --jq .sha)"
-          echo "pinning plugin_guard to NousResearch/hermes-agent@${sha}"
-          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+      # Review the scanner and its sparse dependencies together when updating
+      # the immutable revision. Every trigger runs the same upstream code.
+      # Keep upstream code outside the scan target. The scanner imports the
+      # host's Git resolver, plugin configuration and approval modules.
+      - name: Check out the pinned Hermes scanner and its dependencies
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: NousResearch/hermes-agent
+          ref: c3f3bbcda47e50b2b066654bd753cedeb1bfbcc0
+          path: plugin-guard
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*.py
+            /agent/**/*.py
+            /approval/**/*.py
+            /gateway/**/*.py
+            /hermes_agent/**/*.py
+            /hermes_cli/**/*.py
+            /hermes_platform/**/*.py
+            /plugins/*.py
+            /plugins/context_engine/__init__.py
+            /plugins/**/plugin.yaml
+            /pm/**/*.py
+            /tools/__init__.py
+            /tools/skills_guard*.py
+            /utils/**/*.py
 
-      - name: Download the pinned scanner outside the checkout
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          scanner_home="${RUNNER_TEMP}/plugin-guard"
-          mkdir -p "${scanner_home}/tools" "${scanner_home}/hermes_cli"
-          # Fetch through the authenticated GitHub API, not the raw CDN
-          # (raw.githubusercontent.com 429s persistently under load). Even the
-          # API can bounce at a sliding rate window, so retry patiently —
-          # the scanner stays pinned to the SHA resolved above.
-          fetch() {
-            local path="$1" out="$2" attempt
-            for attempt in 1 2 3 4 5 6; do
-              if gh api "repos/NousResearch/hermes-agent/contents/${path}?ref=${{ steps.scanner.outputs.sha }}" \
-                  -H "Accept: application/vnd.github.raw" > "$out"; then
-                return 0
-              fi
-              echo "scanner fetch attempt ${attempt} failed; backing off"
-              sleep 25
-            done
-            return 1
-          }
-          fetch hermes_cli/plugins_install_scan.py "${scanner_home}/hermes_cli/plugins_install_scan.py"
-          fetch hermes_cli/plugins_install_scan_context.py "${scanner_home}/hermes_cli/plugins_install_scan_context.py"
-          fetch tools/skills_guard.py "${scanner_home}/tools/skills_guard.py"
-          fetch tools/skills_guard_credentials.py "${scanner_home}/tools/skills_guard_credentials.py"
-          fetch tools/threat_patterns.py "${scanner_home}/tools/threat_patterns.py"
-          touch "${scanner_home}/tools/__init__.py" "${scanner_home}/hermes_cli/__init__.py"
+      - name: Install the scanner's YAML dependency
+        run: python -m pip install ruamel.yaml==0.19.1
 
       - name: Scan this repository
-        run: python .github/plugin_guard_check.py "${RUNNER_TEMP}/plugin-guard" .
+        env:
+          HERMES_HOME: ${{ runner.temp }}/scan-home
+        run: python -I -B hermes-talk/.github/plugin_guard_check.py plugin-guard hermes-talk

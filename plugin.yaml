@@ -6,6 +6,8 @@ kind: standalone
 description: "OpenAI Realtime speech-to-speech voice for Hermes: duplex talk with live tool calling."
 author: SmokeDev (TheSmokeDev)
 license: MIT
+requires_auth:
+  - openai-codex
 provides_tools:
   - phone_prepare
   - phone_call
@@ -23,6 +25,11 @@ provides_hooks:
   - pre_tool_call
   - pre_llm_call
 config_schema:
+  desktop_live:
+    type: bool
+    default: false
+    label: "Experimental · GPT-Live in Desktop"
+    description: Use your Hermes Codex sign-in in saved Desktop chats on hosts without task context. Other voice surfaces keep their settings.
   journal_enabled:
     type: bool
     default: false

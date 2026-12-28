@@ -13,7 +13,17 @@ named rather than smoothed.
 
 ## [Unreleased]
 
+### Added
+- GPT-Live can use a saved Desktop conversation on Hermes hosts with a Codex
+  sign-in and gateway but no task-context helper. The host handles OAuth.
+  Enable **Experimental · GPT-Live in Desktop** to try it in Desktop alone.
+  API billing still requires an explicit selection and an attached task.
+
 ### Changed
+- GPT-Live voice calls now request `gpt-live-1.2-codex` on a Codex subscription
+  and `gpt-live-1.2` with explicit API billing. Existing model pins still win.
+  `hermes talk doctor --json` identifies the setting that selected the model.
+  The default voice mode remains native.
 - Amazon Echo (`hermes talk echo`) graduated out of Experimental after physical
   Echo 2nd gen confirmation of wake word, duplex `-D` barge-in, and idle timeout
   by @patrickhaahr (#226). The saved-speaker settings stay off by default under
@@ -43,10 +53,16 @@ named rather than smoothed.
 - Documented the `huggingface/speech-to-speech#870` announcement-hoisting limit
   in `docs/LOCAL.md` and replaced the stale reference to a nonexistent bundled
   multi-turn check script (#282). Reported by @gocoelho.
+- In native mode with `TALK_PROVIDER=local`, the Desktop panel identifies
+  OpenAI Realtime as its provider and points to `hermes talk` for local voice.
 - The local lane now declares 24 kHz PCM for input and output in its session
   update. huggingface/speech-to-speech falls back to its 16 kHz pipeline rate
   when the client states no format, so replies played 1.5x fast and pitched up,
   and the 24 kHz microphone was read 1.5x slow. Contributed by @gocoelho.
+- The transcript review after a call now follows Hermes's own
+  `auxiliary.background_review.enabled`. With it off, Talk starts no review and
+  writes no transcript file for one. If you turned Hermes's reviews off but
+  relied on Talk's, turn the setting back on. Contributed by @Petri-Hub (#293).
 
 ## [0.25.0] — 2026-11-21
 

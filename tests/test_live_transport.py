@@ -114,6 +114,8 @@ def test_browser_negotiation_uses_only_mode_specific_endpoint_and_private_creden
             )
         request = calls[0]
         payload = json.loads(request.content)
+        expected_model = "gpt-live-1.2-codex" if mode == "subscription" else "gpt-live-1.2"
+        assert payload["session"]["model"] == expected_model
         assert payload["session"]["delegation"] == {"type": "client"}
         assert "format" not in payload["session"]["audio"]
         assert request.headers["authorization"] == f"Bearer {auth.token}"

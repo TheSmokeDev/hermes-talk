@@ -447,8 +447,8 @@ set, with the validated model/voice choices, is in
 | Variable | Default | Effect / failure mode |
 |---|---|---|
 | `TALK_LIVE_AUTH` | `subscription` | GPT-Live billing: `subscription` or explicit `api`; no automatic paid fallback. |
-| `TALK_LIVE_SUBSCRIPTION_MODEL` / `TALK_LIVE_SUBSCRIPTION_VOICE` | `gpt-live-1-codex` / `cove` | Subscription-only Live settings; [validated choices](GPT-LIVE.md#choose-billing-and-voice). |
-| `TALK_LIVE_API_MODEL` / `TALK_LIVE_API_VOICE` | `gpt-live-1` / `marin` | API-only Live settings. |
+| `TALK_LIVE_SUBSCRIPTION_MODEL` / `TALK_LIVE_SUBSCRIPTION_VOICE` | `gpt-live-1.2-codex` / `cove` | Subscription-only Live settings; [validated choices](GPT-LIVE.md#choose-billing-and-voice). |
+| `TALK_LIVE_API_MODEL` / `TALK_LIVE_API_VOICE` | `gpt-live-1.2` / `marin` | API-only Live settings. |
 | `TALK_TASK_API_URL` / `TALK_TASK_TARGET` | unset | Authenticated Hermes dashboard origin and explicit terminal task; [attachment guide](GPT-LIVE.md#start-and-control-a-task). |
 
 ### Custom voice (cascade lane)
@@ -827,6 +827,14 @@ that prints status codes and the first event type, never the token.
 | Variable | Default | Effect / failure mode |
 |---|---|---|
 | `HERMES_HOME` | platform default | Hermes resolves context override → process `HERMES_HOME` → platform default. Doctor compares host API results using the host's exact `Path(value)` semantics, including literal tilde/relative values and Windows defaults; it reports unknown provenance when those semantics cannot be established. Determines the state dir (`HERMES_HOME/state/`, home of `talk-runs.jsonl`) and is inherited by spawned children. |
+
+One Hermes `config.yaml` setting also applies to Talk.
+`auxiliary.background_review.enabled: false` turns off Hermes's automatic
+reviews, and with them the transcript review Talk starts after a terminal or
+Discord session. Talk then writes no transcript file for that review. The value
+is read for each session, so a change needs no restart. If it is missing or
+unreadable, the review stays on. Transcripts that were already waiting stay in
+`HERMES_HOME/state/talk-transcripts/` until reviews are on again.
 
 (One internal: the presence of `PYTEST_CURRENT_TEST` disables the durable
 run-history tee so test suites can't write into a real Hermes home.)
