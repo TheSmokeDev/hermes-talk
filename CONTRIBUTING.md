@@ -210,6 +210,7 @@ fails the release if a declared module is missing from the wheel.
 | `talk_steer.py` | The receipt ledger and both delivery-artifact watchers |
 | `talk_lifecycle.py` | subagent start/stop hooks → roster, ledger, announcements |
 | `talk_apiserver.py` | The api-server agent lane |
+| `talk_chat_context.py` | The chat a call was started from, carried into delegated jobs |
 | `talk_capabilities.py` | Live capability catalog — in-process probe first, REST fallback, TTL-cached |
 | `talk_transcript.py` | Durable transcript capture and crash-safe memory handoff |
 | `talk_vault.py` | Vault recall — the durable-notes lookup a voice session can make |

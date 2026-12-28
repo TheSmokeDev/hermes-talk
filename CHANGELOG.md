@@ -13,6 +13,11 @@ named rather than smoothed.
 
 ## [Unreleased]
 
+### Added
+
+- `TALK_CHAT_CONTEXT` lets each delegated job carry what was written in the channel
+  or thread where `/talk join` was used. Off by default (#297).
+
 ## [0.26.0] — 2026-12-28
 
 Try GPT-Live in a saved Desktop chat with your Hermes Codex sign-in. The

@@ -1424,6 +1424,17 @@ def memory_search_timeout_s() -> float:
     )
 
 
+def chat_context_chars() -> int:
+    """How much of the chat behind a call each job carries (``TALK_CHAT_CONTEXT``), in characters.
+
+    ``0``, the default, carries nothing. Junk and negative values also mean ``0``: chat text
+    reaches another agent, whose answer is spoken to the whole room, only when asked for.
+    """
+
+    raw = (_talk_env_get("TALK_CHAT_CONTEXT") or "").strip()
+    return int(raw) if raw.isascii() and raw.isdecimal() else 0
+
+
 def audio_input_device() -> str | None:
     """Optional sounddevice input override (Windows/WASAPI proofing)."""
 
