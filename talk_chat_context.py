@@ -38,28 +38,29 @@ _UNREADABLE = (
 _GAP = "[Some messages are shortened or left out here.]"
 
 
-def with_chat_context(task: str) -> str:
-    """``task`` with the chat's messages before it, or unchanged without any.
+def with_chat_context(original_task: str) -> str:
+    """``original_task`` with the chat's messages before it, or unchanged without any.
 
     Reads the disk, so call it from the job's own thread: the one that dispatches
     a job also carries the microphone.
     """
 
     limit = talk_config.chat_context_chars()
-    session_id = _chat_session_id() if limit else ""
-    if not session_id:
-        return task
+    session_id = _chat_session_id()
+
+    if not limit or not session_id:
+        return original_task
 
     try:
         messages = _read_messages(session_id)
     except Exception as exc:  # noqa: BLE001 - an older host or a busy store must not lose the job
         _log.warning("could not read the chat behind a job: %s", type(exc).__name__)
-        return f"{_UNREADABLE}\n\nThe job:\n{task}"
+        return f"{_UNREADABLE}\n\nThe job:\n{original_task}"
 
     if not messages:
-        return task
+        return original_task
 
-    return f"{_INTRO}\n\n{_fit(messages, limit)}\n\nThe job:\n{task}"
+    return f"{_INTRO}\n\n{_fit(messages, limit)}\n\nThe job:\n{original_task}"
 
 
 def _chat_session_id() -> str:
@@ -102,6 +103,7 @@ def _text(content) -> str:
 
     if isinstance(content, list):
         content = " ".join(part.get("text") or "" for part in content if isinstance(part, dict))
+
     text = content.strip() if isinstance(content, str) else ""
 
     return text
@@ -111,6 +113,7 @@ def _fit(messages: list[tuple[str, str]], limit: int) -> str:
     """Every message when they fit in ``limit``, otherwise the start and the latest."""
 
     lines = [_line(role, text) for role, text in messages]
+
     if sum(len(line) + 1 for line in lines) <= limit:
         return "\n".join(lines)
 
