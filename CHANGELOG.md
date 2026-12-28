@@ -13,6 +13,11 @@ named rather than smoothed.
 
 ## [Unreleased]
 
+### Added
+- GPT-Live can use a saved Desktop conversation on Hermes hosts with a Codex
+  sign-in and gateway but no task-context helper. The host handles OAuth.
+  API billing still requires an explicit selection and an attached task.
+
 ### Changed
 - GPT-Live voice calls now request `gpt-live-1.2-codex` on a Codex subscription
   and `gpt-live-1.2` with explicit API billing. Existing model pins still win.

@@ -187,6 +187,15 @@ function desktopTalkNoticeText(message, needsToken, lane) {
       text: 'The voice provider rejected a request (' + realtime[1] +
       (realtime[2] === 'unknown' ? '' : ', ' + realtime[2]) + '). Retry, or include this code in your bug report.', retry: true };
   }
+  const code = desktopTalkErrorCode(message);
+  if (code === '503 provider_not_signed_in') {
+    return { title: 'Sign in to Codex in Hermes.',
+      text: 'Connect your ChatGPT subscription in this Hermes profile, then try again.', retry: true };
+  }
+  if (code === '503 credential_broker_refused' || code === '503 credential_broker_unavailable') {
+    return { title: 'Hermes could not use the Codex sign-in.',
+      text: 'Check that this host supports signed-in plugin requests and Talk has access to OpenAI Codex.', retry: false };
+  }
   // Sentences Talk writes for the operator are already the notice.
   if (/^GPT-Live needs a Hermes host with task context support/.test(message)) {
     return { title: "GPT-Live can't attach on this host.", text: message, retry: false };
@@ -225,6 +234,7 @@ function desktopTalkNoticeText(message, needsToken, lane) {
 }
 
 function desktopTalkSource(source) {
+  if (source === 'hermes_provider_broker') return 'GPT-Live · ChatGPT';
   if (['codex-oauth', 'subscription'].includes(source)) return 'ChatGPT';
   if (['configured', 'env', 'api'].includes(source)) return 'OpenAI API';
   return 'Hermes voice';
@@ -415,7 +425,12 @@ export function DesktopTalkView(props) {
         notice.title && notice.title !== notice.text && h('p', { className: 'htd-text' }, notice.text),
         notice.code && h('p', { className: 'htd-text' }, 'Error code: ' + notice.code))),
     !ready && !loading && !notice && h('div', { className: 'htd-alert', 'data-tone': 'info' },
-      h('p', { className: 'htd-alert-title' }, "Talk isn't ready on this connection."),
+      h('p', { className: 'htd-alert-title' }, status?.desktopLive
+        ? ({ subscription_required: 'This host needs a Codex subscription for GPT-Live.',
+             credential_broker_unavailable: 'This host cannot use the Hermes Codex sign-in for GPT-Live.',
+             invalid_live_config: 'Check the GPT-Live model and voice settings.' })[status.desktopLive.reason]
+             || 'GPT-Live is unavailable on this host.'
+        : "Talk isn't ready on this connection."),
       button('Check connection', () => void refresh(),
         { variant: 'outline', size: 'sm', disabled: busy })),
 
@@ -633,6 +648,9 @@ export function DesktopTalkView(props) {
 
     h('details', { className: 'htd-more' }, h('summary', null, 'Settings'),
       h('div', { className: 'htd-body' },
+        status?.desktopLive?.supported && h('p', { className: 'htd-muted' },
+          'Requested model · ', status.model, '. Hermes checks your Codex sign-in when you connect. ',
+          'GPT-Live receives up to 12 recent messages from this conversation.'),
         voices.length > 0 && h('label', null, 'Voice',
           h('select', { value: voice, disabled: !ready || active || busy,
             onChange: event => setVoice(event.target.value) },

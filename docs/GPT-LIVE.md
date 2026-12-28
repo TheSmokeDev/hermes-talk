@@ -15,7 +15,7 @@ recipients and recovery behavior are described in
 
 - Python 3.11 or newer, with dependencies installed in the Python environment
   used by the Hermes host and gateway.
-- A compatible Hermes build exposing authenticated task history, linked-child
+- For attached tasks, a compatible Hermes build exposing authenticated task history, linked-child
   execution/control and native attachment. Codex needs the profile-scoped
   `PluginContext.register_task_worker_provider` hook. Discord also needs trusted
   command invocation and speaker/audience proofs. A legacy-compatible host
@@ -30,7 +30,7 @@ recipients and recovery behavior are described in
 | Surface | Subscription audio | API audio | Dependencies |
 |---|---|---|---|
 | Dashboard | Browser WebRTC | Browser WebRTC | Base package on server; browser microphone permission |
-| Desktop Talk action | Renderer WebRTC | Renderer WebRTC | Matching microphone-ownership and pinned-routing host; [Desktop setup](DESKTOP.md) |
+| Desktop Talk action | Renderer WebRTC | Renderer WebRTC with an attached task | [Desktop setup](DESKTOP.md#hosts-without-task-context) |
 | Terminal | `aiortc` WebRTC | `aiohttp` WebSocket | `[audio,live]` for subscription; `[audio]` for API |
 | Discord | `aiortc` WebRTC | `aiohttp` WebSocket | `[live]` for subscription, host Discord voice dependencies |
 
@@ -61,7 +61,12 @@ Its `details.source` names any pin you need to change or unset to use 1.2.
 The check reports local configuration. Provider access is verified when you connect.
 Talk uses audio only, including with [GPT-Live 1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2).
 
-Run `codex login` as the account running Talk for subscription authentication.
+On Desktop without task context, sign in to OpenAI Codex in Hermes. The host
+sends the subscription request and keeps the credential. This mode requires
+the Desktop conversation gateway and the plugin's `requires_auth` declaration.
+The requested model appears under **Settings**.
+
+For task-bound subscription calls, run `codex login` as the account running Talk.
 `CODEX_HOME` may point to that account's alternate Codex store. Live requires the
 OAuth account identity as well as the access token. A missing, expired or rejected
 subscription fails in that lane; **it never falls back to a paid API key**.
