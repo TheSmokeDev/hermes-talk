@@ -131,6 +131,7 @@ def test_api_browser_negotiation_uses_only_the_documented_endpoint_and_key():
             )
         request = calls[0]
         payload = json.loads(request.content)
+        assert payload["session"]["model"] == "gpt-live-1.2"
         assert payload["session"]["delegation"] == {"type": "client"}
         assert "format" not in payload["session"]["audio"]
         assert request.headers["authorization"] == f"Bearer {auth.token}"

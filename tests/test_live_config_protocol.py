@@ -32,10 +32,10 @@ def setup_for(settings=None, **overrides):
 
 def test_default_subscription_and_explicit_api_have_separate_defaults():
     assert config.resolve_live_config({}) == config.LiveConfig(
-        "subscription", "gpt-live-1-codex", "cove"
+        "subscription", "gpt-live-1.2-codex", "cove"
     )
     assert config.resolve_live_config({"TALK_LIVE_AUTH": "api"}) == config.LiveConfig(
-        "api", "gpt-live-1", "marin"
+        "api", "gpt-live-1.2", "marin"
     )
 
 
@@ -49,6 +49,10 @@ def test_default_subscription_and_explicit_api_have_separate_defaults():
         {"TALK_LIVE_VOICE": "marin"},
         {"TALK_LIVE_AUTH": "api", "TALK_LIVE_VOICE": "cove"},
         {"TALK_LIVE_AUTH": "api", "TALK_LIVE_MODEL": "gpt-live-1-codex"},
+        {"TALK_LIVE_AUTH": "api", "TALK_LIVE_API_MODEL": "gpt-live-1.2-codex"},
+        {"TALK_LIVE_SUBSCRIPTION_MODEL": "gpt-live-1.2"},
+        {"TALK_LIVE_AUTH": "api", "TALK_LIVE_API_MODEL": "gpt-live-2"},
+        {"TALK_LIVE_SUBSCRIPTION_MODEL": "gpt-live-2-codex"},
         {"TALK_LIVE_MODEL": "gpt-realtime"},
     ],
 )
@@ -327,17 +331,27 @@ def test_legacy_commands_are_rejected(command):
         protocol.encode_command(command)
 
 
-def test_separate_billing_settings_survive_auth_switch():
-    env = {"TALK_LIVE_SUBSCRIPTION_MODEL": "gpt-live-1-codex",
-           "TALK_LIVE_SUBSCRIPTION_VOICE": "cove", "TALK_LIVE_API_MODEL": "gpt-live-1",
-           "TALK_LIVE_API_VOICE": "marin"}
-    from talk_live_config import resolve_live_config
-
-    subscription = resolve_live_config(env)
-    api = resolve_live_config({**env, "TALK_LIVE_AUTH": "api"})
-    assert subscription.auth_mode == "subscription" and subscription.voice == "cove"
-    assert api.auth_mode == "api" and api.voice == "marin"
-    assert resolve_live_config(env) == subscription
+@pytest.mark.parametrize(
+    "subscription_model,api_model",
+    [
+        ("gpt-live-1.2-codex", "gpt-live-1.2"),
+        ("gpt-live-1.1-codex", "gpt-live-1.1"),
+        ("gpt-live-1-codex", "gpt-live-1"),
+        ("gpt-live-1-boulder-alpha", "gpt-live-1.2"),
+    ],
+)
+def test_separate_billing_settings_survive_auth_switch(subscription_model, api_model):
+    env = {
+        "TALK_LIVE_SUBSCRIPTION_MODEL": subscription_model,
+        "TALK_LIVE_SUBSCRIPTION_VOICE": "breeze",
+        "TALK_LIVE_API_MODEL": api_model,
+        "TALK_LIVE_API_VOICE": "cedar",
+    }
+    subscription = config.resolve_live_config(env)
+    api = config.resolve_live_config({**env, "TALK_LIVE_AUTH": "api"})
+    assert subscription == config.LiveConfig("subscription", subscription_model, "breeze")
+    assert api == config.LiveConfig("api", api_model, "cedar")
+    assert config.resolve_live_config(env) == subscription
 
 
 @pytest.mark.parametrize("kind,role", [

@@ -216,6 +216,7 @@ def _provider_check() -> dict[str, Any]:
         }
         voice_raw = talk_config._talk_env_get("TALK_GEMINI_VOICE")
         model_raw = talk_config._talk_env_get("TALK_GEMINI_MODEL")
+        thinking_raw = talk_config._talk_env_get("TALK_GEMINI_THINKING_LEVEL")
         details.update(
             {
                 "keys": keys,
@@ -233,6 +234,15 @@ def _provider_check() -> dict[str, Any]:
             details["voice"] = (voice_raw or "").strip() or None
             voice_valid = False
         details["voice_valid"] = voice_valid
+        try:
+            thinking_level = talk_config.talk_gemini_thinking_level()
+            thinking_valid = True
+        except talk_config.TalkConfigError:
+            thinking_level = (thinking_raw or "").strip().lower() or None
+            thinking_valid = False
+        if thinking_level is not None or not thinking_valid:
+            details["thinking_level"] = thinking_level
+            details["thinking_level_valid"] = thinking_valid
 
         if keys["scoped"] == "blank" or (scoped is None and keys["shared"] == "blank"):
             return _check(
@@ -262,6 +272,17 @@ def _provider_check() -> dict[str, Any]:
                 (
                     f"Choose a TALK_GEMINI_VOICE from: {', '.join(talk_config.GEMINI_LIVE_VOICES)} "
                     "(case-sensitive).",
+                ),
+            )
+        if not thinking_valid:
+            return _check(
+                "provider",
+                "fail",
+                "configured TALK_GEMINI_THINKING_LEVEL is not supported",
+                details,
+                (
+                    "Set TALK_GEMINI_THINKING_LEVEL to "
+                    f"{', '.join(talk_config.GEMINI_THINKING_LEVELS)}, or unset it.",
                 ),
             )
         return _check(
@@ -654,8 +675,11 @@ def _live_model_check() -> dict[str, Any] | None:
             "fail",
             f"GPT-Live configuration refused: {exc}",
             {"provider": "live", "validation_scope": "configuration-only"},
-            ("Fix TALK_LIVE_AUTH, TALK_LIVE_MODEL or TALK_LIVE_VOICE, then re-run.",),
+            ("Check TALK_LIVE_AUTH and the selected Live model and voice settings, then re-run.",),
         )
+    # Match resolve_live_config: a billing-specific pin wins over the shared alias.
+    model_key = f"TALK_LIVE_{live.auth_mode.upper()}_MODEL"
+    source = next((key for key in (model_key, "TALK_LIVE_MODEL") if key in os.environ), "default")
     return _check(
         "model",
         "pass",
@@ -666,11 +690,7 @@ def _live_model_check() -> dict[str, Any] | None:
             "auth_mode": live.auth_mode,
             "model": live.model,
             "voice": live.voice,
-            "source": (
-                "TALK_LIVE_MODEL"
-                if (talk_config._talk_env_get("TALK_LIVE_MODEL") or "").strip()
-                else "default"
-            ),
+            "source": source,
             "validation_scope": "configuration-only",
         },
     )
@@ -682,6 +702,28 @@ def _model_check() -> dict[str, Any]:
         return live
     if _selected_provider() == "gemini":
         model = talk_config.talk_gemini_model()
+        source = (
+            "TALK_GEMINI_MODEL"
+            if (talk_config._talk_env_get("TALK_GEMINI_MODEL") or "").strip() else "default"
+        )
+        if talk_config.gemini_model_is_extended_thinking(model):
+            return _check(
+                "model",
+                "warn",
+                f"Gemini model {model} does not deliver Hermes tool calls over the "
+                "Live client protocol (#280)",
+                {
+                    "provider": "gemini",
+                    "model": model,
+                    "source": source,
+                    "compatibility": "tools-unsupported",
+                    "validation_scope": "configuration-only",
+                },
+                (
+                    f"Set TALK_GEMINI_MODEL to {talk_config.DEFAULT_GEMINI_MODEL} "
+                    "or gemini-3.8-live to use Hermes tools.",
+                ),
+            )
         known_default = model == talk_config.DEFAULT_GEMINI_MODEL
         return _check(
             "model",
@@ -690,10 +732,7 @@ def _model_check() -> dict[str, Any]:
             {
                 "provider": "gemini",
                 "model": model,
-                "source": (
-                    "TALK_GEMINI_MODEL"
-                    if (talk_config._talk_env_get("TALK_GEMINI_MODEL") or "").strip() else "default"
-                ),
+                "source": source,
                 "compatibility": "known-default" if known_default else "unknown",
                 "validation_scope": "configuration-only",
             },

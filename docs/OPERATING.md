@@ -45,6 +45,43 @@ hermes talk
 
 ## Upgrade
 
+### OpenAI speech hook in 0.26.0
+
+This change applies when Hermes selects `tts.provider: talk_openai`.
+The built-in `openai` provider, transcription, third-party compatible TTS
+servers and Desktop GPT-Live use separate settings.
+
+[OpenAI retires the older speech models on January 6, 2027](https://developers.openai.com/api/docs/deprecations).
+Talk now sends one text message over a Realtime WebSocket and requests
+`gpt-realtime-2.1-mini`. Saved `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` settings
+(including the March and December 2025 snapshots) migrate at request time.
+No configuration file is rewritten.
+
+For an explicit selection, set these values in your existing Hermes profile.
+
+```yaml
+tts:
+  provider: talk_openai
+  model: gpt-realtime-2.1-mini
+  voice: cedar
+  speed: 1.0
+  output_format: wav
+```
+
+- This hook uses a paid Platform key. `TALK_OPENAI_API_KEY` takes precedence
+  over `OPENAI_API_KEY`. A blank scoped key stops the request. The hook never
+  uses the Codex subscription. Allow outbound WebSocket connections to
+  `wss://api.openai.com/v1/realtime`.
+- Choose a Realtime voice. If you pinned `nova`, `onyx` or `fable`, switch to
+  a supported voice such as `cedar` or `marin`. Speed ranges from 0.25 to 1.5.
+- WAV and raw PCM use 24 kHz mono signed 16-bit audio. MP3 (the default),
+  Ogg Opus, FLAC and AAC use FFmpeg on the host. Without FFmpeg, Talk returns
+  a path ending in `.wav`. Use that returned path. Failed or incomplete
+  responses raise an error before Talk writes an audio file.
+- [OpenAI’s speech guide](https://developers.openai.com/api/docs/guides/text-to-speech)
+  requires disclosing AI-generated speech to listeners. Check the full audio
+  against the source text when exact wording matters. Realtime can paraphrase.
+
 ### Versioned voice instructions for Git deployments
 
 An optional `TALK.md` next to `talk_identity.py` adds deployment-specific voice
@@ -387,9 +424,10 @@ plugin settings. Ordinary Talk starts with the same defaults.
 - **Voice language** starts on **Auto**. Pick a language to guide OpenAI
   transcription and replies for new calls. Auto uses the usual voice behavior
   or any language overrides explicitly set in the environment.
-- **Use saved Echo** starts off. To use a compatible Echo, turn it on, enter
-  its local address, then run `hermes talk echo` when you want it. You can also
-  run `hermes talk echo HOST` to choose an address for that launch.
+
+Amazon Echo settings (**Use saved Echo** and **Echo address**) also live in
+Hermes Talk plugin settings and stay off by default; see
+[Amazon Echo — hassmic over Wyoming](#amazon-echo--hassmic-over-wyoming).
 
 On a dashboard with host-verified sign-in, that sign-in opens Talk. A server
 owner can explicitly require a separate Talk password with
@@ -401,6 +439,7 @@ owner can explicitly require a separate Talk password with
 |---|---|---|
 | `TALK_MODEL` | `gpt-realtime-2.1` | Doctor certifies only exact ids in its bounded duplex-audio + function-calling policy. Known transcription/translation-only models fail; other Realtime-shaped ids are an honest `syntax-only` / compatibility-unknown warning, not a validity claim. |
 | `TALK_VOICE` | `cedar` | **Fail-closed**: any id outside the known voice list refuses with the valid names rather than letting the API pick silently. |
+| `TALK_NOISE_REDUCTION` | `near_field` (`far_field` on Echo) | OpenAI Realtime input noise reduction: `near_field` (headsets/close mics), `far_field` (room/desk speakers), or `off` (disabled). Unset defaults to `far_field` on `hermes talk echo` and `near_field` everywhere else. **Fail-closed** on unknown values. |
 | `TALK_CALL_JOURNAL` | off | `1` or `on` keeps a **text-only** journal for dashboard or Desktop Realtime calls without a bound task. The Hermes host writes final utterances, interruptions, tool calls and results, errors and hang-up events to `$HERMES_HOME/state/talk-calls/<call_id>.jsonl`. Read it with `hermes talk journal`. A saved Call journal switch in Hermes Talk plugin settings takes precedence. |
 | `TALK_CALL_JOURNAL_DAYS` | `30` | Days a call journal is kept (1–3650). The host prunes older journals whenever a dashboard or Desktop call starts, even with the journal off; a malformed value skips pruning with a log line and refuses only a journaled call. |
 | `TALK_TRANSCRIPTION_LANGUAGES` | unset | Comma-separated ISO 639-1/639-3 codes the operator speaks, e.g. `fr` or `fr,en` (OpenAI lanes). One code rides the transcription `language` field; several are sent as `languages` only to `gpt-live-transcribe` models and otherwise left to automatic detection (put the hint in the prompt below). **Fail-closed**: a malformed code refuses at mint. Unset sends no hint — the payload is byte-identical to before the knob. |
@@ -411,7 +450,8 @@ owner can explicitly require a separate Talk password with
 | `TALK_GROK_VOICE` | `ara` | **Fail-closed** against all 28 built-in [Grok voices](PROVIDERS.md#provider-details--openai-default-grok-or-gemini), including `carina`, `zagan`, `luna`, and `liora`. Case-insensitive friendly names only — the wire prefix is the adapter's job. |
 | `TALK_XAI_API_KEY` / `XAI_API_KEY` | unset | xAI key for the Grok lane, Talk-scoped first. Set-but-blank is a hard refusal, same rule as the OpenAI keys. The `xai-oauth` subscription login is not used until Hermes signs xAI requests for plugins. |
 | `TALK_PREFER_XAI_OAUTH` | unset | Absent/`false` keeps keys ahead of the xAI login. `true` requires the login and ignores keys; a missing/unusable login refuses. Blank or invalid values refuse. |
-| `TALK_GEMINI_MODEL` | `gemini-3.1-flash-live-preview` | Gemini Live model. Configure the bare id — the adapter adds the `models/` wire prefix. Fallback line: `gemini-2.5-flash-native-audio-latest`. |
+| `TALK_GEMINI_MODEL` | `gemini-3.1-flash-live-preview` | Gemini Live model. Configure the bare id — the adapter adds the `models/` wire prefix. Fallback line: `gemini-2.5-flash-native-audio-latest`; `gemini-3.8-live` also supports tool calls and live context updates. `*-extended-thinking` variants currently do not deliver tool calls over the Live client protocol (#280), so `hermes talk doctor` warns on them. |
+| `TALK_GEMINI_THINKING_LEVEL` | unset (`low` on `*-extended-thinking`) | Optional Gemini Live `thinkingConfig.thinkingLevel`: `minimal`, `low`, `medium`, or `high`. Unset omits `thinkingConfig` for regular models and defaults to `low` for `*-extended-thinking` models (#280). **Fail-closed** on unknown values. |
 | `TALK_GEMINI_VOICE` | `Puck` | **Fail-closed** against the Gemini Live voice list: `Puck`, `Charon`, `Kore`, `Fenrir`, `Aoede`. **Case-sensitive** — the knob never case-folds, because the wire does not. |
 | `TALK_GEMINI_API_KEY` / `GEMINI_API_KEY` | unset | Gemini key for the Gemini lane, Talk-scoped first (free-tier keys work). Set-but-blank is a hard refusal, same rule as the OpenAI keys. The key rides the WebSocket URL query on this lane, so the URL is treated as a secret: assembled at connect, never logged, scrubbed out of transport errors. The Live protocol has no client cancel/truncate command — barge-in degrades to local playback handling with a logged receipt. |
 | `TALK_LOCAL_URL` | `ws://127.0.0.1:8765/v1/realtime` | Local lane server socket. **Fail-closed**: plain `ws://` only to loopback hosts; anything else must be `wss://`; no query string. |
@@ -445,8 +485,8 @@ set, with the validated model/voice choices, is in
 | Variable | Default | Effect / failure mode |
 |---|---|---|
 | `TALK_LIVE_AUTH` | `subscription` | GPT-Live billing: `subscription` or explicit `api`; no automatic paid fallback. |
-| `TALK_LIVE_SUBSCRIPTION_MODEL` / `TALK_LIVE_SUBSCRIPTION_VOICE` | `gpt-live-1-codex` / `cove` | Subscription-only Live settings; [validated choices](GPT-LIVE.md#choose-billing-and-voice). |
-| `TALK_LIVE_API_MODEL` / `TALK_LIVE_API_VOICE` | `gpt-live-1` / `marin` | API-only Live settings. |
+| `TALK_LIVE_SUBSCRIPTION_MODEL` / `TALK_LIVE_SUBSCRIPTION_VOICE` | `gpt-live-1.2-codex` / `cove` | Subscription-only Live settings; [validated choices](GPT-LIVE.md#choose-billing-and-voice). |
+| `TALK_LIVE_API_MODEL` / `TALK_LIVE_API_VOICE` | `gpt-live-1.2` / `marin` | API-only Live settings. |
 | `TALK_TASK_API_URL` / `TALK_TASK_TARGET` | unset | Authenticated Hermes dashboard origin and explicit terminal task; [attachment guide](GPT-LIVE.md#start-and-control-a-task). |
 
 ### Custom voice (cascade lane)
@@ -822,6 +862,14 @@ that prints status codes and the first event type, never the token.
 |---|---|---|
 | `HERMES_HOME` | platform default | Hermes resolves context override → process `HERMES_HOME` → platform default. Doctor compares host API results using the host's exact `Path(value)` semantics, including literal tilde/relative values and Windows defaults; it reports unknown provenance when those semantics cannot be established. Determines the state dir (`HERMES_HOME/state/`, home of `talk-runs.jsonl`) and is inherited by spawned children. |
 
+One Hermes `config.yaml` setting also applies to Talk.
+`auxiliary.background_review.enabled: false` turns off Hermes's automatic
+reviews, and with them the transcript review Talk starts after a terminal or
+Discord session. Talk then writes no transcript file for that review. The value
+is read for each session, so a change needs no restart. If it is missing or
+unreadable, the review stays on. Transcripts that were already waiting stay in
+`HERMES_HOME/state/talk-transcripts/` until reviews are on again.
+
 (One internal: the presence of `PYTEST_CURRENT_TEST` disables the durable
 run-history tee so test suites can't write into a real Hermes home.)
 
@@ -979,14 +1027,20 @@ hermes talk echo 192.168.1.50              # the Echo's address
 hermes talk echo 192.168.1.50 --idle 30    # end after 30 s of quiet (default 20)
 ```
 
+Or enable **Use saved Echo** and set **Echo address** in Hermes Talk plugin
+settings (off by default), then run `hermes talk echo` with no address.
+
 | Flag | Default | What it does |
 |---|---|---|
 | `--port` | `16700` | hassmic's Wyoming port |
 | `--idle` | `20` | seconds of quiet before the session ends |
 | `--barge-in-level` | `0.02` | while the Echo speaks, microphone chunks quieter than this RMS are replaced with silence. Raise it if the session answers its own replies, lower it if talking over a reply is not heard |
 
-Each session ends with one line on the microphone level while the Echo
-spoke and otherwise, which is what to tune `--barge-in-level` from.
+On the OpenAI Realtime lane, `hermes talk echo` defaults input noise reduction
+to `far_field` so casual room speech is not suppressed by close-mic filtering
+(override with `TALK_NOISE_REDUCTION=off` or `near_field`). Each session ends
+with one line on the microphone level while the Echo spoke and otherwise, which
+is what to tune `--barge-in-level` from.
 
 The Hermes host connects to the Echo, so the only network rule needed is TCP
 16700 from the host to the Echo. A dropped link is retried with backoff

@@ -1085,11 +1085,33 @@ assert.deepEqual(warnings,
 host.rest=async()=>{throw new Error("Error invoking remote method 'hermes:api': Error: " +
   "401: fixture-private-token");};
 await assert.rejects(sdk.fetchJSON('/api/plugins/hermes-talk/status'));
-assert.equal(warnings[1],'[hermes-talk] GET /status failed: 401');
+assert.equal(warnings[1],'[hermes-talk] GET /desktop/status failed: 401');
 assert(!warnings.join(' ').includes('fixture-private-token'),
   'the refusal free text stays out of the console');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 """)
+
+
+def test_stock_live_panel_identifies_subscription_and_shows_safe_sign_in_help():
+    run_node(r"""
+const view = status => context.DesktopTalkView({status, lane:'stock', ready:status.configured});
+function label(node) {
+  if (typeof node === 'string') return node;
+  return (node?.children||[]).flat(Infinity).map(label).join(' ');
+}
+const supported=label(view({configured:true, source:'hermes_provider_broker',
+  desktopLive:{supported:true}, model:'gpt-live-1.2-codex'}));
+assert(supported.includes('GPT-Live · ChatGPT'));
+assert(supported.includes('gpt-live-1.2-codex'));
+assert(supported.includes('up to 12 recent messages'));
+assert(label(view({configured:false,desktopLive:{reason:'subscription_required'}}))
+  .includes('needs a Codex subscription'));
+const message='503: '+JSON.stringify({
+  detail:{code:'provider_not_signed_in',message:'private-fixture'}});
+const notice=context.desktopTalkNotice(message,false,'stock');
+assert(notice.title.includes('Sign in to Codex'));
+assert(!JSON.stringify(notice).includes('private-fixture'));
+""", source="ui/desktop-view.js")
 
 
 def test_recipients_explain_a_host_without_task_context_instead_of_failing():

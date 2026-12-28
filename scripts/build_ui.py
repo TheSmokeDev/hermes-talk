@@ -32,8 +32,9 @@ def render_bundles(root: Path) -> dict[Path, str]:
         view = root / "ui/desktop-view.js"
         desktop_view = read_source(root, "ui/desktop-view.js") if view.is_file() else ""
         workflows = read_source(root, "ui/desktop-workflows.js")
+        live = read_source(root, "ui/desktop-live.js")
         bundles[root / "desktop/plugin.js"] = banner + "\n".join(
-            (shared, desktop_view, workflows, desktop)
+            (shared, desktop_view, workflows, live, desktop)
         )
     return bundles
 

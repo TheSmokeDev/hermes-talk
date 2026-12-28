@@ -52,6 +52,7 @@ def build_session_update(setup: rt.SessionSetup) -> dict[str, Any]:
         automatic_response=setup.automatic_response,
         turn_detection=setup.turn_detection,
         text_output=setup.text_output,
+        noise_reduction=setup.noise_reduction,
     )
     return {
         "type": "session.update",
@@ -376,6 +377,7 @@ class _OpenAIWireSession:
             turn_detection=configuration["turn_detection"],
             text_output=configuration.get("text_output", False),
             hermes_signed=self._auth_source == talk_auth.SOURCE_CODEX_OAUTH,
+            noise_reduction=configuration.get("noise_reduction"),
         )
 
     async def connect(
@@ -389,6 +391,7 @@ class _OpenAIWireSession:
         turn_detection: rt.RealtimeTurnDetection | None = None,
         session_update: dict[str, Any],
         text_output: bool = False,
+        noise_reduction: str | None = None,
     ) -> None:
         if self._connect_started or self._closed:
             raise OpenAIWireError("Realtime wire connect may only run once")
@@ -404,6 +407,7 @@ class _OpenAIWireSession:
                     automatic_response=automatic_response,
                     turn_detection=turn_detection or rt.RealtimeTurnDetection(),
                     text_output=text_output,
+                    noise_reduction=noise_reduction,
                 )
             finally:
                 self._clear_raw_credentials()
@@ -591,6 +595,7 @@ class OpenAIRealtimeSession:
                 turn_detection=setup.turn_detection,
                 session_update=self._session_update(setup),
                 text_output=setup.text_output,
+                noise_reduction=setup.noise_reduction,
             )
         except asyncio.CancelledError:
             self.state = rt.SessionState.CLOSED

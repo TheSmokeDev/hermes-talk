@@ -500,7 +500,7 @@ export function createDesktopTalkSDK(context, controller, onPreparing = () => {}
   if (unavailable) throw new Error(unavailable);
   let owner = Object.freeze({ ...currentController().owner });
   const scope = Object.freeze({ connectionId: owner.connectionId, profile: owner.profile });
-  const desktopTools = createDesktopVoiceTools(scope, () => {
+  const assertDesktopOwner = () => {
     const current = currentController();
     if (current?.signal?.aborted || ownerKey(current?.owner) !== ownerKey(owner) ||
         readHostScope().connectionId !== scope.connectionId ||
@@ -508,7 +508,8 @@ export function createDesktopTalkSDK(context, controller, onPreparing = () => {}
       throw new Error(STOCK_SCOPE_MOVED);
     }
     return owner;
-  });
+  };
+  const desktopTools = createDesktopVoiceTools(scope, assertDesktopOwner);
   const sdk = {
     React,
     hooks: React,
@@ -596,7 +597,8 @@ export function createDesktopTalkSDK(context, controller, onPreparing = () => {}
         throw new Error('Talk attempted to access a different plugin route.');
       }
       if (options.signal?.aborted) throw new DOMException('Request cancelled', 'AbortError');
-      const suffix = path.slice(DESKTOP_API.length);
+      const requestedSuffix = path.slice(DESKTOP_API.length);
+      const suffix = requestedSuffix === '/status' ? '/desktop/status' : requestedSuffix;
       const headers = new Headers(options.headers || {});
       if (currentController()?.capabilities?.lane === 'stock') {
         // Stock plugin REST follows the ambient connection and profile, so a moved
@@ -637,6 +639,9 @@ export function createDesktopTalkSDK(context, controller, onPreparing = () => {}
       }
     },
   };
+  Object.assign(sdk, createDesktopLiveControls({ host: HermesSDK.host, scope,
+    assertOwner: assertDesktopOwner, fetchJSON: (...args) => sdk.fetchJSON(...args),
+    storage: context.storage, lifetimeSignal: () => currentController()?.signal }));
   return sdk;
 }
 

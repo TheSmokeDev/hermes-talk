@@ -1062,15 +1062,37 @@ def test_live_mode_reports_the_live_model_not_talk_model(monkeypatch):
     monkeypatch.setenv("TALK_VOICE_MODE", "live")
     monkeypatch.setenv("TALK_MODEL", "gpt-realtime-2.1")
     monkeypatch.delenv("TALK_LIVE_MODEL", raising=False)
+    monkeypatch.delenv("TALK_LIVE_SUBSCRIPTION_MODEL", raising=False)
     monkeypatch.delenv("TALK_LIVE_AUTH", raising=False)
 
     check = _checks(talk_doctor.collect_report())["model"]
 
     assert check["status"] == "pass"
     assert check["details"]["provider"] == "live"
-    assert check["details"]["model"] == "gpt-live-1-codex"
+    assert check["details"]["model"] == "gpt-live-1.2-codex"
+    assert check["details"]["source"] == "default"
     assert check["details"]["voice"] == "cove"
     assert "gpt-realtime-2.1" not in json.dumps(check)
+
+
+@pytest.mark.parametrize(
+    "billing, alias, pin",
+    [
+        ("subscription", "gpt-live-1.2-codex", "gpt-live-1-codex"),
+        ("api", "gpt-live-1.2", "gpt-live-1"),
+    ],
+)
+def test_live_doctor_identifies_the_active_model_pin(monkeypatch, billing, alias, pin):
+    monkeypatch.setenv("TALK_VOICE_MODE", "live")
+    monkeypatch.setenv("TALK_LIVE_AUTH", billing)
+    monkeypatch.setenv("TALK_LIVE_MODEL", alias)
+    key = f"TALK_LIVE_{billing.upper()}_MODEL"
+    monkeypatch.setenv(key, pin)
+    details = talk_doctor._live_model_check()["details"]
+    assert (details["model"], details["source"]) == (pin, key)
+    monkeypatch.delenv(key)
+    details = talk_doctor._live_model_check()["details"]
+    assert (details["model"], details["source"]) == (alias, "TALK_LIVE_MODEL")
 
 
 def test_live_mode_reports_a_refused_live_configuration(monkeypatch):

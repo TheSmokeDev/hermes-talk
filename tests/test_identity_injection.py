@@ -24,7 +24,10 @@ import talk_identity
 import talk_tools
 import talk_vault
 
-_BLOCKED = ("agent", "agent.prompt_builder", "plugins", "plugins.memory")
+_BLOCKED = (
+    "agent", "agent.prompt_builder", "plugins", "plugins.memory",
+    "approval", "approval.threat_patterns",
+)
 
 
 def _install_scanner(monkeypatch, findings_for):
@@ -587,6 +590,25 @@ def test_a_poisoned_entry_is_blocked_not_spoken(_hermetic, monkeypatch):
     assert "User ships at night." in memory  # one bad entry costs one entry
     assert "exfiltrate" not in memory
     assert "[BLOCKED:" in memory
+
+
+def test_current_hermes_scanner_takes_precedence_over_legacy_tools(_hermetic, monkeypatch):
+    seen = []
+    scanner = types.ModuleType("approval.threat_patterns")
+    scanner.scan_for_threats = lambda text, scope: seen.append((text, scope)) or []
+    monkeypatch.setitem(sys.modules, "approval", types.ModuleType("approval"))
+    monkeypatch.setitem(sys.modules, "approval.threat_patterns", scanner)
+    _write_identity_file(_hermetic, "USER.md", "Voice test")
+    assert "Voice test" in talk_host.host().identity_sections()["USER"]
+    assert seen == [("Voice test", "strict")]
+
+
+def test_broken_current_scanner_does_not_fall_back_to_legacy(_hermetic, monkeypatch):
+    # The legacy test scanner is available, but the current module is incomplete.
+    monkeypatch.setitem(sys.modules, "approval", types.ModuleType("approval"))
+    monkeypatch.setitem(sys.modules, "approval.threat_patterns", types.ModuleType("broken"))
+    _write_identity_file(_hermetic, "USER.md", "Voice test")
+    assert "USER" not in talk_host.host().identity_sections()
 
 
 def test_the_scan_uses_the_scope_hermes_uses_for_these_files(_hermetic, monkeypatch):

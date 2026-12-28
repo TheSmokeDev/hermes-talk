@@ -44,7 +44,7 @@ and [talk_identity.py](../talk_identity.py).
 | Native Grok Talk | Experimental delivery vocabulary to try when explicitly requesting a voice style. No guarantee that tags in Hermes result text pass through unchanged. |
 | xAI `POST /v1/tts` | Takes exact text with speech tags. This external API is the relevant path for testing a fixed tagged script; Talk does not register an xAI REST TTS provider today. |
 | xAI realtime `force_message` | xAI documents verbatim TTS-synthesized utterances on the WebSocket. Talk does not currently implement a command for it; an integration would require its own playback/barge-in/lifecycle work and live receipt. |
-| Talk's bonus `talk_openai` TTS provider | Uses OpenAI's `/v1/audio/speech`, not xAI. Do not assume these xAI tags transfer. |
+| Talk's bonus `talk_openai` TTS provider | Uses OpenAI Realtime. Do not assume these xAI tags transfer. |
 | Talk's ElevenLabs cascade | OpenAI text output plus ElevenLabs TTS. Use that backend's syntax; this xAI catalog does not enable a Grok cascade. |
 
 ## Inline grammar

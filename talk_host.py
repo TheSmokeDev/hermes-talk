@@ -758,7 +758,14 @@ def _sanitize_identity_entries(body: str, filename: str) -> str:
     """
 
     try:
-        from tools.threat_patterns import scan_for_threats
+        try:
+            from approval.threat_patterns import scan_for_threats
+        except ModuleNotFoundError as missing:
+            # Older Hermes hosts kept the same scanner in tools. Never mask a
+            # missing dependency inside the current scanner with a different one.
+            if missing.name not in {"approval", "approval.threat_patterns"}:
+                raise
+            from tools.threat_patterns import scan_for_threats
     except Exception as exc:  # noqa: BLE001
         _log.warning(
             "identity scan unavailable (%s: %s) — dropping %s rather than "

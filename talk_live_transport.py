@@ -13,6 +13,7 @@ import re
 from collections import deque
 from collections.abc import Mapping
 from contextlib import AsyncExitStack
+from urllib.parse import urlparse
 
 import httpx
 
@@ -29,11 +30,42 @@ except ImportError:  # pragma: no cover - flat-module fallback
 
 API_SESSIONS_URL = "https://api.openai.com/v1/live/sessions"
 API_WEBSOCKET_URL = "wss://api.openai.com/v1/live/sessions"
+# Only Desktop uses this URL, through Hermes's signed request broker.
+SUBSCRIPTION_CALL_URL = (
+    "https://chatgpt.com/backend-api/codex/realtime/calls?intent=quicksilver&architecture=avas"
+)
 CONNECT_TIMEOUT_S = 30.0
 MAX_SDP_BYTES = 256 * 1024
 MAX_WIRE_BYTES = 2 * 1024 * 1024
 MAX_STARTUP_EVENTS = 128
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,512}$")
+
+
+_CALL_ID = re.compile(
+    r"^(?:rtc_[A-Za-z0-9_-]{1,128}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+)
+
+
+def _subscription_call_id(headers: Mapping) -> str:
+    session_id = headers.get("openai-session-id", "")
+    location = headers.get("location", "")
+    if location:
+        if len(location) > 512:
+            raise rt.RealtimeSessionError("GPT-Live returned an invalid call location")
+        parsed = urlparse(location)
+        if parsed.netloc and parsed.netloc not in {"api.openai.com", "chatgpt.com"}:
+            raise rt.RealtimeSessionError("GPT-Live returned an unexpected call location")
+        if parsed.query or parsed.fragment or parsed.scheme not in {"", "https"}:
+            raise rt.RealtimeSessionError("GPT-Live returned an invalid call location")
+        candidates = [part for part in parsed.path.split("/") if _CALL_ID.fullmatch(part)]
+        if candidates:
+            call_id = candidates[-1]
+            if session_id and session_id != call_id:
+                raise rt.RealtimeSessionError("GPT-Live returned conflicting call identifiers")
+            return call_id
+    if isinstance(session_id, str) and _CALL_ID.fullmatch(session_id):
+        return session_id
+    raise rt.RealtimeSessionError("GPT-Live call response is missing a valid call identifier")
 
 
 def validate_sdp(sdp: str) -> str:

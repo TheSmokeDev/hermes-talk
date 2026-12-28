@@ -61,8 +61,22 @@ dashboard's legacy Talk does, on either Desktop lane:
 
 - **OpenAI Realtime works** (`TALK_VOICE_MODE=native`). Talk runs as its own
   session rather than inside this conversation's history.
-- **GPT-Live does not.** It always runs on an attached task, so the panel refuses
-  it before connecting and names the missing host support.
+- **GPT-Live can use your Hermes Codex sign-in** on a host with the Desktop
+  gateway and signed-in plugin requests. With the default native voice mode,
+  enable **Experimental · GPT-Live in Desktop** under **Plugins → Hermes Talk →
+  Settings**. This selects Live only for Desktop on hosts without task context.
+  The dashboard, terminal and Discord keep their voice settings. Leave
+  `TALK_LIVE_AUTH=subscription` and open Talk in a saved conversation.
+  The panel shows **GPT-Live · ChatGPT**.
+  Connecting verifies the sign-in. No API key is used on this path.
+- Desktop sends up to 12 recent user and assistant messages (12,000 characters)
+  to GPT-Live as conversation context. When a spoken request needs Hermes, Talk
+  submits the corresponding final transcript once and follows its receipt.
+  On stock hosts, only these submitted turns and their Hermes results are saved
+  in the chat. Casual voice exchanges stay out of chat history. Hosts with the
+  optional dialogue extension can also save those exchanges.
+- The dashboard and explicitly API-billed Live calls still require an authorized
+  task. If your host supports attached tasks, Desktop keeps using them too.
 - **The canonical task-recipient picker is unavailable.** The panel hides it
   instead of reporting a failed request, and the task list under Settings stays
   empty. The Desktop session controls below use the host SDK separately and can
@@ -111,8 +125,8 @@ explicit project directory must first be returned by the scoped project
 inventory. They do not grant arbitrary computer control, send external messages, modify jobs,
 or attach voice history to other conversations. The platform report covers
 Telegram, Discord, Slack and WhatsApp configuration; it is not a complete
-connector inventory or a live delivery test. GPT-Live and bound-task calls keep
-their existing task-context tool contract.
+connector inventory or a live delivery test. Desktop GPT-Live sends work to the
+current conversation. Bound-task calls keep their existing tool contract.
 
 Desktop adds these tools through the documented Realtime
 [`session.update` event](https://developers.openai.com/api/reference/resources/realtime/client-events),
@@ -177,8 +191,8 @@ session token only, so Talk admits them through its loopback rule.
   `ssh -L` tunnel, so Talk's requests arrive on the remote's loopback. Install
   and enable hermes-talk on the remote host, since its routes are served from
   there, and leave `TALK_DASHBOARD_TOKEN` unset on that host. The Desktop half
-  loads from the local Hermes home. The same task-context rule applies: without
-  it, OpenAI Realtime connects and GPT-Live does not.
+  loads from the local Hermes home. Without task context, GPT-Live requires
+  signed-in plugin requests and Codex sign-in on the remote host.
 - **URL connections** (a separately hosted gateway) reach Talk from a non-loopback
   address, and stock Desktop cannot present `TALK_DASHBOARD_TOKEN`, so Talk
   refuses them. Use that gateway's authenticated dashboard Talk tab.
