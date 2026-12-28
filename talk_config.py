@@ -126,6 +126,15 @@ DEFAULT_GEMINI_VOICE = "Puck"
 #: refuses to case-fold: silently "fixing" ``puck`` would guess at a wire
 #: value the API may reject.
 GEMINI_LIVE_VOICES = ("Puck", "Charon", "Kore", "Fenrir", "Aoede")
+#: Optional Gemini Live thinking levels (``TALK_GEMINI_THINKING_LEVEL``).
+#: ``*-extended-thinking`` models require a thinking level at setup (#280).
+GEMINI_THINKING_LEVELS = ("minimal", "low", "medium", "high")
+DEFAULT_GEMINI_EXTENDED_THINKING_LEVEL = "low"
+#: OpenAI Realtime input noise-reduction modes (``TALK_NOISE_REDUCTION``).
+#: ``near_field`` suits headsets and close mics; ``far_field`` suits room
+#: speakers such as Amazon Echo (#226); ``off`` disables provider filtering.
+OPENAI_NOISE_REDUCTION_MODES = ("near_field", "far_field", "off")
+DEFAULT_NOISE_REDUCTION = "near_field"
 
 #: Voice modes selectable through ``TALK_VOICE_MODE``. ``native`` is today's
 #: behaviour — the provider synthesizes its own voice. ``cascade`` keeps the
@@ -632,6 +641,52 @@ def talk_gemini_voice() -> str:
         raise TalkConfigError(
             f"TALK_GEMINI_VOICE '{raw}' is not a Gemini Live voice "
             f"({', '.join(GEMINI_LIVE_VOICES)}; case-sensitive)"
+        )
+    return raw
+
+
+def talk_gemini_thinking_level() -> str | None:
+    """Optional Gemini Live thinking level (``TALK_GEMINI_THINKING_LEVEL``).
+
+    Unset or blank returns ``None`` so models that do not expect
+    ``thinkingConfig`` stay unchanged on the wire. Fail-closed on unknown
+    values.
+    """
+
+    raw = (_talk_env_get("TALK_GEMINI_THINKING_LEVEL") or "").strip().lower()
+    if not raw:
+        return None
+    if raw not in GEMINI_THINKING_LEVELS:
+        raise TalkConfigError(
+            f"TALK_GEMINI_THINKING_LEVEL '{raw}' is not a Gemini thinking level "
+            f"({', '.join(GEMINI_THINKING_LEVELS)})"
+        )
+    return raw
+
+
+def gemini_model_is_extended_thinking(model: str) -> bool:
+    """Whether ``model`` is a Gemini Live extended-thinking variant (#280)."""
+
+    bare = model.strip().removeprefix("models/").lower()
+    return "extended-thinking" in bare
+
+
+def noise_reduction(*, lane: str = "cli") -> str:
+    """OpenAI Realtime input noise reduction (``TALK_NOISE_REDUCTION``).
+
+    ``near_field`` (headsets/close mics), ``far_field`` (room/desk speakers
+    such as Amazon Echo), or ``off`` (disabled). When unset, the ``echo`` lane
+    defaults to ``far_field`` (#226) and every other lane keeps ``near_field``.
+    Fail-closed on unknown values.
+    """
+
+    raw = (_talk_env_get("TALK_NOISE_REDUCTION") or "").strip().lower()
+    if not raw:
+        return "far_field" if lane == "echo" else DEFAULT_NOISE_REDUCTION
+    if raw not in OPENAI_NOISE_REDUCTION_MODES:
+        raise TalkConfigError(
+            f"TALK_NOISE_REDUCTION '{raw}' is not supported "
+            f"({', '.join(OPENAI_NOISE_REDUCTION_MODES)})"
         )
     return raw
 
@@ -1437,6 +1492,7 @@ __all__ = [
     "DEFAULT_ELEVENLABS_MODEL",
     "DEFAULT_ELEVENLABS_SPEED",
     "DEFAULT_ELEVENLABS_VOICE_SETTINGS",
+    "DEFAULT_GEMINI_EXTENDED_THINKING_LEVEL",
     "DEFAULT_GEMINI_MODEL",
     "DEFAULT_GEMINI_VOICE",
     "DEFAULT_GROK_MODEL",
@@ -1445,6 +1501,7 @@ __all__ = [
     "DEFAULT_LOCAL_URL",
     "DEFAULT_LOCAL_VOICE",
     "DEFAULT_MEMORY_SEARCH_TIMEOUT_S",
+    "DEFAULT_NOISE_REDUCTION",
     "DEFAULT_TALK_MODEL",
     "DEFAULT_TALK_PROVIDER",
     "DEFAULT_TALK_VOICE",
@@ -1453,9 +1510,11 @@ __all__ = [
     "ELEVENLABS_SPEED_MAX",
     "ELEVENLABS_SPEED_MIN",
     "GEMINI_LIVE_VOICES",
+    "GEMINI_THINKING_LEVELS",
     "GROK_REALTIME_VOICES",
     "KNOWN_INCOMPATIBLE_REALTIME_MODELS",
     "MODEL_COMPATIBILITY_POLICY_VERSION",
+    "OPENAI_NOISE_REDUCTION_MODES",
     "OPENAI_REALTIME_VOICES",
     "TALK_CASCADE_TTS_PROVIDERS",
     "TALK_PROVIDERS",
@@ -1485,9 +1544,11 @@ __all__ = [
     "elevenlabs_speed",
     "elevenlabs_voice_id",
     "elevenlabs_voice_settings",
+    "gemini_model_is_extended_thinking",
     "get_hermes_home",
     "identity_include",
     "memory_search_timeout_s",
+    "noise_reduction",
     "realtime_model_compatibility",
     "realtime_model_valid",
     "reply_language",
@@ -1499,6 +1560,7 @@ __all__ = [
     "resolve_xai_key",
     "state_dir",
     "talk_gemini_model",
+    "talk_gemini_thinking_level",
     "talk_gemini_voice",
     "talk_grok_model",
     "talk_grok_voice",

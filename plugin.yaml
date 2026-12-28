@@ -37,12 +37,12 @@ config_schema:
   echo_enabled:
     type: bool
     default: false
-    label: "Experimental · Use saved Echo"
+    label: "Use saved Echo"
     description: Let the Echo command use your saved speaker. Echo only connects when you run the command.
   echo_address:
     type: str
     default: ""
-    label: "Experimental · Echo address"
+    label: "Echo address"
     description: Hostname or local IP of a compatible Echo running hassmic. Used by hermes talk echo.
   echo_gate_hold_ms:
     type: int

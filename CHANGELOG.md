@@ -13,7 +13,36 @@ named rather than smoothed.
 
 ## [Unreleased]
 
+### Changed
+- Amazon Echo (`hermes talk echo`) graduated out of Experimental after physical
+  Echo 2nd gen confirmation of wake word, duplex `-D` barge-in, and idle timeout
+  by @patrickhaahr (#226). The saved-speaker settings stay off by default under
+  **Use saved Echo** / **Echo address**.
+- OpenAI Realtime input noise reduction is now configurable through
+  `TALK_NOISE_REDUCTION` (`near_field`, `far_field`, or `off`). The Amazon Echo
+  lane now defaults to `far_field` so casual room speech is not suppressed by
+  close-mic filtering; all other lanes keep `near_field`. Reported by
+  @patrickhaahr (#226).
+- Added optional `TALK_GEMINI_THINKING_LEVEL` (`minimal`, `low`, `medium`,
+  `high`) for Gemini Live models that require `thinkingConfig.thinkingLevel` at
+  setup, with `low` sent automatically for `*-extended-thinking` models when
+  unset. `hermes talk doctor` now warns that `*-extended-thinking` Gemini Live
+  models do not deliver Hermes tool calls over the Live client protocol (#280).
+  Reported by @gocoelho.
+
 ### Fixed
+- OpenAI Realtime finished-run announcements no longer send
+  `conversation.item.delete` in the same socket write as `response.create`
+  (#283). OpenAI GA applies the delete before generating the response, leaving
+  the model unable to see the completed report; the session loop now defers
+  that self-delete until the announcement response finishes (or is interrupted
+  or rejected), keeping the temporary system item out of later tool-enabled
+  turns. Reported and A/B-verified by @gocoelho.
+- Enabled Gemini Live task-continuity context transport (`realtimeInput`) for
+  `gemini-3.8-*` models alongside `gemini-3.1-*` (#280). Reported by @gocoelho.
+- Documented the `huggingface/speech-to-speech#870` announcement-hoisting limit
+  in `docs/LOCAL.md` and replaced the stale reference to a nonexistent bundled
+  multi-turn check script (#282). Reported by @gocoelho.
 - The local lane now declares 24 kHz PCM for input and output in its session
   update. huggingface/speech-to-speech falls back to its 16 kHz pipeline rate
   when the client states no format, so replies played 1.5x fast and pitched up,

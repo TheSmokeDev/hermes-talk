@@ -477,6 +477,7 @@ def _mint(
         text_output=text_output,
         transcription_languages=languages.transcription_languages,
         transcription_prompt=languages.transcription_prompt,
+        noise_reduction=_config_or_400(talk_config.noise_reduction),
     )
 
 
