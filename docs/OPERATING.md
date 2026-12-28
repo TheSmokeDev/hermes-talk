@@ -799,6 +799,7 @@ submission field; they do not require an inline-delegation host contract.
 | `TALK_API_SERVER_PROBE_TIMEOUT_S` | `1.5` | Budget for one availability probe — tight on purpose; it runs on the mic's event loop. |
 | `TALK_API_SERVER_PROBE_TTL_S` | `30.0` | How long a probe verdict is trusted before an off-hot-path refresh. |
 | `TALK_API_SERVER_POLL_S` | `1.0` | Poll interval while waiting on a run. |
+| `TALK_CHAT_CONTEXT` | `0` (off) | How many characters of the channel or thread where `/talk join` was used each delegated job carries, such as `16000` (about 4,000 tokens). The whole chat when it fits, otherwise its start and its latest messages. Hermes's own summary counts as the start of a chat it has compacted. Only what people and the agent wrote, never tool output. Read again for every job, so messages typed during the call count. Applies to jobs sent through the api server; a call with no chat behind it sends nothing, and memory lookups never carry it. The voice itself doesn't see the messages, so `TALK.md` can tell it to delegate questions about the chat. **Answers are spoken to everyone in the voice channel**, including people who can't open a private thread. Junk or negative values mean off. |
 
 ### Capability catalog
 
