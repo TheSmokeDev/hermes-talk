@@ -166,15 +166,26 @@ def test_recorded_operation_result_publishes_while_transcript_capture_is_blocked
     asyncio.run(run())
 
 
+async def completed_job(environment, *, clock=lambda: 100.0):
+    # The fake browser has no heartbeat. Keep both the lease and quiet observation
+    # fresh across SQLite and host reads unless the test advances time explicitly.
+    fixture = registry_for(environment, clock=clock)
+    fixture.bound.speech_timing.clock = clock
+    _, binding = await start(fixture)
+    await binding.typed("Inspect this project", "typed-one")
+    await wait_for(lambda: not binding.typed_pending)
+    assert not binding.closed and len(fixture.browser.session.commands) == 1
+    # Observe the running job first, just as the Live replay fixture does.
+    await asyncio.to_thread(fixture.registry.manager.state, binding.lease, fixture.context)
+    fixture.host.jobs["remote-1"].update(
+        status="completed", updated_at=200.0, last_event="run.completed", output="Done",
+    )
+    return fixture, binding
+
+
 def test_job_handoff_requires_persisted_dispatch_and_does_not_retry_unknown(environment):
     async def run():
-        fixture = registry_for(environment)
-        _, binding = await start(fixture)
-        await binding.typed("Inspect this project", "typed-one")
-        await wait_for(lambda: not binding.typed_pending)
-        fixture.host.jobs["remote-1"].update(
-            status="completed", updated_at=200.0, last_event="run.completed", output="Done",
-        )
+        fixture, binding = await completed_job(environment)
         commands = []
 
         async def uncertain_send(values):
@@ -202,13 +213,7 @@ def test_job_handoff_requires_persisted_dispatch_and_does_not_retry_unknown(envi
 
 def test_job_handoff_stops_when_dispatch_receipt_is_refused(environment, monkeypatch):
     async def run():
-        fixture = registry_for(environment)
-        _, binding = await start(fixture)
-        await binding.typed("Inspect this project", "typed-one")
-        await wait_for(lambda: not binding.typed_pending)
-        fixture.host.jobs["remote-1"].update(
-            status="completed", updated_at=200.0, last_event="run.completed", output="Done",
-        )
+        fixture, binding = await completed_job(environment)
         manager = fixture.registry.manager
         original = manager.speech_receipt
         states = []
@@ -225,6 +230,36 @@ def test_job_handoff_stops_when_dispatch_receipt_is_refused(environment, monkeyp
         assert len(fixture.browser.session.commands) == 1
         assert len(fixture.host.jobs) == len(fixture.decision.calls) == 1
         await fixture.registry.close_all()
+
+    asyncio.run(run())
+
+
+def test_job_handoff_needs_new_quiet_observation_after_slow_read(environment, monkeypatch):
+    async def run():
+        now = [100.0]
+        fixture, binding = await completed_job(environment, clock=lambda: now[0])
+        manager = fixture.registry.manager
+        original = manager.state
+
+        def slow_read(request, body):
+            state = original(request, body)
+            now[0] = 105.1  # The first quiet observation expires during the host read.
+            return state
+
+        monkeypatch.setattr(manager, "state", slow_read)
+        try:
+            await binding.proactive(quiet(1))
+            assert binding.has_announcements
+            assert len(fixture.browser.session.commands) == 1
+            await binding.proactive(quiet(1))  # Reusing a sequence cannot refresh it.
+            assert len(fixture.browser.session.commands) == 1
+            await binding.proactive(quiet(2))
+            assert len(fixture.browser.session.commands) == 2
+            await binding.proactive(quiet(3))
+            assert len(fixture.browser.session.commands) == 2
+            assert len(fixture.host.jobs) == len(fixture.decision.calls) == 1
+        finally:
+            await fixture.registry.close_all()
 
     asyncio.run(run())
 
