@@ -13,6 +13,10 @@ named rather than smoothed.
 
 ## [Unreleased]
 
+### Added
+- OpenAI-compatible cascade TTS can request `pcm16` and explicitly ask
+  for 24 kHz without changing the default request. Contributed by @Wendy-Nam.
+
 ## [0.26.0] — 2026-12-28
 
 Try GPT-Live in a saved Desktop chat with your Hermes Codex sign-in. The

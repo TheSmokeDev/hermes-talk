@@ -27,7 +27,7 @@ _ENV = (
     "TALK_ELEVENLABS_API_KEY", "ELEVENLABS_API_KEY", "TALK_ELEVENLABS_VOICE_ID",
     "TALK_ELEVENLABS_MODEL", "TALK_CASCADE_OPENAI_BASE_URL", "TALK_CASCADE_OPENAI_API_KEY",
     "TALK_CASCADE_OPENAI_MODEL", "TALK_CASCADE_OPENAI_VOICE", "TALK_CASCADE_OPENAI_FORMAT",
-    "TALK_OPENAI_API_KEY", "OPENAI_API_KEY",
+    "TALK_CASCADE_OPENAI_RATE_FIELD", "TALK_OPENAI_API_KEY", "OPENAI_API_KEY",
 )
 
 
@@ -276,11 +276,60 @@ def test_wav_is_decoded_and_a_wrong_rate_degrades_to_text():
     asyncio.run(run())
 
 
-def test_barge_in_cancels_the_request_and_drops_late_audio():
+@pytest.mark.parametrize(
+    "rate", ["key", "provider_options.x.voice", "a.b.sample_rate", "provider_options..sample_rate"]
+)
+def test_cascade_refuses_unsupported_rate_fields(monkeypatch, rate):
+    _openai_env(monkeypatch, TALK_CASCADE_OPENAI_RATE_FIELD=rate)
+    with pytest.raises(talk_config.TalkConfigError, match="RATE_FIELD"):
+        talk_config.cascade_voice_config("openai")
+
+
+@pytest.mark.parametrize(
+    "fmt, rate", [("pcm", None), ("pcm16", None), ("pcm16", "sample_rate"),
+                  ("wav", "provider_options.fishaudio.sample_rate")]
+)
+def test_wire_format_and_optional_sample_rate(monkeypatch, fmt, rate):
+    _openai_env(monkeypatch, TALK_CASCADE_OPENAI_FORMAT=fmt)
+    if rate:
+        monkeypatch.setenv("TALK_CASCADE_OPENAI_RATE_FIELD", str(rate))
+    config = talk_config.cascade_voice_config("openai")
+
+    async def run():
+        post = _FakePost([[_wav(24000)] if fmt == "wav" else [b"\x01", b"\x00\x02\x00"]])
+        audio, errors = [], []
+        voice = cascade.build_cascade_voice(
+            config, on_audio=audio.append, on_error=errors.append, http_post=post,
+        )
+        voice.start()
+        try:
+            voice.handle_event(rt.ResponseStarted(response_id="resp_1"))
+            voice.handle_event(_text("Hello.", final=True))
+            await _wait_for(lambda: audio or errors)
+        finally:
+            await voice.aclose()
+        assert not errors
+        assert b"".join(audio) == b"\x01\x00\x02\x00"
+        payload = post.calls[0]["payload"]
+        assert payload["response_format"] == fmt
+        if rate is None:
+            assert "sample_rate" not in payload
+        elif rate == "sample_rate":
+            assert payload["sample_rate"] == 24_000
+            assert "provider_options" not in payload
+        else:
+            assert "sample_rate" not in payload
+            assert payload["provider_options"] == {"fishaudio": {"sample_rate": 24_000}}
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("fmt", ["pcm", "pcm16"])
+def test_barge_in_cancels_the_request_and_drops_late_audio(fmt):
     async def run():
         hold = asyncio.Event()
         post = _FakePost([[b"\x01\x00", b"\x02\x00"]], hold=hold)
-        voice, audio, errors = _voice(post)
+        voice, audio, errors = _voice(post, fmt=fmt)
         try:
             voice.handle_event(rt.ResponseStarted(response_id="resp_1"))
             voice.handle_event(_text("Long answer.", final=True))

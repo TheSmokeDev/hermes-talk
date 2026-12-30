@@ -665,6 +665,7 @@ class OpenAICompatibleCascadeVoice(CascadeVoice):
         voice_id: str,
         model: str,
         response_format: str = "pcm",
+        rate_field: str | None = None,
         speed: float | None = None,
         http_post: Callable[..., AsyncIterator[bytes]] | None = None,
         **kwargs: Any,
@@ -674,6 +675,7 @@ class OpenAICompatibleCascadeVoice(CascadeVoice):
         self._voice = voice_id
         self._model = model
         self._format = response_format
+        self._rate_field = rate_field
         self._speed = speed
         #: Test seam: an async-generator function (url, headers, payload)
         #: yielding body bytes. The real path opens one aiohttp session per
@@ -693,6 +695,11 @@ class OpenAICompatibleCascadeVoice(CascadeVoice):
             "input": text,
             "response_format": self._format,
         }
+        if self._rate_field == "sample_rate":
+            payload["sample_rate"] = 24_000
+        elif self._rate_field:
+            provider = self._rate_field.split(".")[1]
+            payload["provider_options"] = {provider: {"sample_rate": 24_000}}
         if self._speed is not None:
             payload["speed"] = self._speed
         return payload
@@ -773,6 +780,7 @@ def _openai_voice(config: Any, kwargs: dict) -> CascadeVoice:
         voice_id=config[1],
         model=config[2],
         response_format=config.response_format,
+        rate_field=config.rate_field,
         speed=config.speed,
         **kwargs,
     )
