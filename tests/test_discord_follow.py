@@ -152,6 +152,53 @@ def test_operator_only_frames_and_audience_revocation(host):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("visitor_id", [909, 808], ids=["visitor", "second-operator"])
+def test_private_room_ends_on_second_join_then_operator_leaves(host, monkeypatch, visitor_id):
+    monkeypatch.setenv("TALK_DISCORD_OPERATOR_USER_IDS", f"{USER},808")
+
+    async def run():
+        host.start()
+        room = host.room(CHANNEL)
+        await host.move(room)
+        (audio,) = host.starts
+        active = audio.follow_room
+        assert active.live() and not active.task.done()
+
+        update = host.listeners["on_voice_state_update"]
+        second = Obj(id=visitor_id, bot=False, guild=room.guild, voice=Obj(channel=room))
+        room.members.append(second)
+        assert not audio._source.authorize_playback()  # revoked even before the event handler
+        await update(second, Obj(channel=None), second.voice)
+        await settle()
+        assert active.task.done() and active.timer.cancelled()
+        assert host.plugin.talk_discord.session_task() is None
+        assert host.leaves == [7] and 7 not in host.adapter._voice_clients
+
+        # Leaving the second person alone isn't a new join, even for another operator.
+        room.members.remove(host.member)
+        host.member.voice.channel = None
+        await update(host.member, Obj(channel=room), host.member.voice)
+        await settle()
+        assert host.joins == [CHANNEL] and host.leaves == [7]
+        assert len(host.starts) == 1 and host.plugin.talk_discord.session_task() is None
+
+    asyncio.run(run())
+
+
+def test_lone_operator_leaves_active_private_room(host):
+    async def run():
+        host.start()
+        await host.move(host.room(CHANNEL))
+        active = host.starts[0].follow_room
+        assert active.live()
+        await host.move(None)
+        assert active.task.done() and active.timer.cancelled()
+        assert host.leaves == [7] and 7 not in host.adapter._voice_clients
+        assert host.plugin.talk_discord.session_task() is None
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("cause", ["manual", "timeout", "adopted", "replaced"])
 def test_session_end_only_releases_its_own_connection(host, cause):
     async def run():
