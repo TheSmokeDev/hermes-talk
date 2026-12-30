@@ -185,7 +185,9 @@ class PcmResampler:
             out.append(int(first + (second - first) * fraction))
             position += self._step
 
-        consumed = int(position)
+        # Downsampling can step past the end of the buffer. Keep that distance, or
+        # the next chunk starts a sample or two late.
+        consumed = min(int(position), len(self._buffer))
         if consumed:
             del self._buffer[:consumed]
             position -= consumed
@@ -452,6 +454,8 @@ class TwilioCallBridge:
         self._clear_playback = clear_playback
         self._inbound = PcmResampler(TWILIO_RATE, input_rate)
         self._outbound = PcmResampler(output_rate, TWILIO_RATE)
+        #: µ-law shorter than one frame, held until the reply goes on or ends.
+        self._tail = b""
         self._closed = False
 
     async def connect(self, setup: rt.SessionSetup) -> None:
@@ -472,15 +476,24 @@ class TwilioCallBridge:
 
         async for event in self.session:
             if isinstance(event, rt.OutputAudio):
-                pcm = self._outbound.process(event.data)
-                for frame in frame_ulaw(pcm16_to_ulaw(pcm)):
+                # Providers cut a reply wherever they like, so a chunk may not end
+                # on a frame. Padding here would put silence inside a word.
+                audio = self._tail + pcm16_to_ulaw(self._outbound.process(event.data))
+                whole = len(audio) - len(audio) % TWILIO_FRAME_BYTES
+                self._tail = audio[whole:]
+                for frame in frame_ulaw(audio[:whole]):
                     await self._send_media(frame)
             elif isinstance(event, (rt.SpeechStarted, rt.OutputInterrupted)):
                 # Gemini reports barge-in as SpeechStarted (OutputInterrupted
                 # only on its delegation path). Twilio has already buffered
                 # the reply, so it has to be told to drop it.
+                self._tail = b""
                 if self._clear_playback is not None:
                     await self._clear_playback()
+            elif isinstance(event, (rt.ResponseFinished, rt.OutputTurnCompleted)):
+                tail, self._tail = self._tail, b""
+                for frame in frame_ulaw(tail):
+                    await self._send_media(frame)
             elif isinstance(event, rt.SessionTerminated) or (
                 isinstance(event, rt.ProviderFailure) and event.terminal
             ):
