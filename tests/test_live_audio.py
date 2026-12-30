@@ -88,18 +88,23 @@ def test_pyav_resamples_stereo_48k_to_mono_24k_without_plane_padding(media_modul
 def test_pcm_track_round_trips_through_aiortc_opus_and_talk_resampler(media_modules):
     async def run():
         rtc, av = media_modules
+        from aiortc.codecs import base
         from aiortc.codecs.opus import OpusDecoder, OpusEncoder
         from aiortc.jitterbuffer import JitterFrame
 
         track = audio.create_pcm_audio_track(rtc_module=rtc, av_module=av)
         track.append(array.array("h", [2000] * 4800).tobytes())
         encoder, decoder = OpusEncoder(), OpusDecoder()
+        # Newer aiortc senders pass an explicit RTP payload budget to the codec.
+        encode_options = {}
+        if hasattr(base, "EncoderConfig"):
+            encode_options["config"] = base.EncoderConfig(max_payload_size=1200)
         converter = audio.PcmOutputResampler(av_module=av)
         output = []
         timestamps = []
         for _ in range(10):
             frame = await track.recv()
-            payloads, timestamp = encoder.encode(frame)
+            payloads, timestamp = encoder.encode(frame, **encode_options)
             if payloads:
                 timestamps.append(timestamp)
             for payload in payloads:

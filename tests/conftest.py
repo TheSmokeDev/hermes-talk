@@ -231,8 +231,9 @@ def _no_saved_plugin_settings(monkeypatch):
     Voice language switch would leak into tests that assert the defaults (and a
     saved journal switch would write under the real ``HERMES_HOME``). A test
     that exercises a saved setting patches ``plugin_setting`` itself, which
-    overrides this.
+    overrides this. ``_host_config`` covers the settings Talk shares with Hermes.
     """
     import talk_config
 
+    monkeypatch.setattr(talk_config, "_host_config", lambda: None)
     monkeypatch.setattr(talk_config, "plugin_setting", lambda key: None)

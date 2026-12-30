@@ -205,3 +205,31 @@ def test_input_only_mint_passes_false_into_the_http_payload(monkeypatch):
     )
 
     assert seen["audio"]["input"]["turn_detection"]["create_response"] is False
+
+
+def test_noise_reduction_defaults_overrides_and_refuses_unknown(monkeypatch):
+    import talk_config
+
+    monkeypatch.delenv("TALK_NOISE_REDUCTION", raising=False)
+    default_payload = talk_wire.build_session_payload(instructions="hi")
+    assert default_payload["audio"]["input"]["noise_reduction"] == {"type": "near_field"}
+    assert talk_config.noise_reduction(lane="echo") == "far_field"
+
+    monkeypatch.setenv("TALK_NOISE_REDUCTION", "far_field")
+    assert talk_wire.build_session_payload(instructions="hi")["audio"]["input"][
+        "noise_reduction"
+    ] == {"type": "far_field"}
+
+    monkeypatch.setenv("TALK_NOISE_REDUCTION", "off")
+    assert talk_wire.build_session_payload(instructions="hi")["audio"]["input"][
+        "noise_reduction"
+    ] is None
+
+    # Explicit parameter overrides env (used by Echo lane defaults).
+    assert talk_wire.build_session_payload(
+        instructions="hi", noise_reduction="far_field"
+    )["audio"]["input"]["noise_reduction"] == {"type": "far_field"}
+
+    monkeypatch.setenv("TALK_NOISE_REDUCTION", "studio")
+    with pytest.raises(talk_config.TalkConfigError, match="TALK_NOISE_REDUCTION"):
+        talk_wire.build_session_payload(instructions="hi")

@@ -381,6 +381,14 @@ def test_status_never_exposes_a_credential():
     assert CREDENTIAL_RE.search(blob) is None
 
 
+def test_status_reports_terminal_provider_without_changing_browser_auth(monkeypatch):
+    monkeypatch.setenv("TALK_PROVIDER", "local")
+    body = call(api.talk_status, FakeRequest())
+    assert body["terminalProvider"] == "local"
+    assert body["configured"] is True
+    assert body["source"] == "configured"
+
+
 def test_status_serializes_the_api_server_lane(monkeypatch):
     """The tile's third state — proven through the ROUTE, not just the helper."""
 

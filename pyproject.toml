@@ -1,6 +1,6 @@
 [project]
 name = "hermes-talk"
-version = "0.25.0"
+version = "0.26.0"
 description = "Realtime speech-to-speech voice for Hermes Agent — OpenAI, xAI Grok, or Gemini Live — duplex talk with live tool calling."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -75,6 +75,7 @@ py-modules = [
   "talk_dashboard_gateway",
   "talk_dashboard_store",
   "talk_dashboard_tasks",
+  "talk_desktop_live",
   "talk_target_catalog",
   "talk_target_selection",
   "talk_target_state",
@@ -193,6 +194,7 @@ known-first-party = [
   "talk_dashboard_gateway",
   "talk_dashboard_store",
   "talk_dashboard_tasks",
+  "talk_desktop_live",
   "talk_target_catalog",
   "talk_target_selection",
   "talk_target_state",
