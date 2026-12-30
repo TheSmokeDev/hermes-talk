@@ -117,6 +117,17 @@ def test_resampler_carries_state_between_frames():
     assert max(abs(value) for value in second) > 10000
 
 
+@pytest.mark.parametrize("samples", [1, 2, 7, 160, 1000, 2047])
+def test_downsampling_does_not_depend_on_chunk_size(samples):
+    pcm = _tone(24000, 300.0, 4000)
+    size = samples * 2
+    resampler = twilio.PcmResampler(24000, 8000)
+    chunked = b"".join(
+        resampler.process(pcm[start : start + size]) for start in range(0, len(pcm), size)
+    )
+    assert chunked == twilio.PcmResampler(24000, 8000).process(pcm)
+
+
 def test_resampler_rejects_bad_rates():
     with pytest.raises(ValueError):
         twilio.PcmResampler(0, 8000)
@@ -368,6 +379,61 @@ def test_bridge_sends_output_audio_in_twilio_frames():
     asyncio.run(run())
     assert frames
     assert all(len(frame) == twilio.TWILIO_FRAME_BYTES for frame in frames)
+
+
+@pytest.mark.parametrize("samples", [120, 480, 1000, 2047, 3600])
+@pytest.mark.parametrize("end", [rt.ResponseFinished(), rt.OutputTurnCompleted()])
+def test_bridge_joins_output_chunks_without_silence(samples, end):
+    # 3600 samples is 150 ms, seven and a half frames: padding each chunk put
+    # 10 ms of silence into the reply after every one of them.
+    pcm = _tone(24000, 300.0, 24000)
+    size = samples * 2
+    chunks = [pcm[start : start + size] for start in range(0, len(pcm), size)]
+    session = ScriptedSession([*(rt.OutputAudio(data=chunk) for chunk in chunks), end])
+    frames: list[bytes] = []
+
+    async def send_media(payload: bytes) -> None:
+        frames.append(payload)
+
+    asyncio.run(twilio.TwilioCallBridge(session, send_media=send_media).run())
+
+    unbroken = twilio.pcm16_to_ulaw(twilio.PcmResampler(24000, 8000).process(pcm))
+    assert b"".join(frames) == unbroken
+    assert all(len(frame) == twilio.TWILIO_FRAME_BYTES for frame in frames)
+
+
+def test_bridge_pads_only_the_end_of_a_reply():
+    reply = rt.OutputAudio(data=_tone(24000, 300.0, 600))  # 200 µ-law bytes
+    session = ScriptedSession([reply, rt.ResponseFinished(), rt.OutputTurnCompleted()])
+    frames: list[bytes] = []
+
+    async def send_media(payload: bytes) -> None:
+        frames.append(payload)
+
+    asyncio.run(twilio.TwilioCallBridge(session, send_media=send_media).run())
+
+    assert [len(frame) for frame in frames] == [160, 160]
+    assert frames[1][40:] == b"\xff" * 120
+
+
+@pytest.mark.parametrize("event", [rt.OutputInterrupted(), rt.SpeechStarted()])
+def test_bridge_drops_the_held_audio_on_interruption(event):
+    reply = rt.OutputAudio(data=_tone(24000, 300.0, 600))
+    session = ScriptedSession([reply, event, rt.ResponseFinished()])
+    sent: list[bytes | str] = []
+
+    async def send_media(payload: bytes) -> None:
+        sent.append(payload)
+
+    async def clear() -> None:
+        sent.append("clear")
+
+    asyncio.run(
+        twilio.TwilioCallBridge(session, send_media=send_media, clear_playback=clear).run()
+    )
+
+    assert len(sent) == 2
+    assert sent[1] == "clear"  # nothing of the old reply follows it
 
 
 @pytest.mark.parametrize("event", [rt.OutputInterrupted(), rt.SpeechStarted()])

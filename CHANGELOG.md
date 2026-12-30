@@ -13,6 +13,13 @@ named rather than smoothed.
 
 ## [Unreleased]
 
+### Fixed
+- The experimental Twilio phone server no longer puts short silences inside a
+  spoken reply. Every audio chunk from the provider was padded to a full 20 ms
+  frame. The remainder now joins the next chunk, and only the end of a reply is
+  padded. The resampler also keeps its place when a chunk ends between two output
+  samples. Contributed by @eeshsaxena.
+
 ## [0.26.0] — 2026-12-28
 
 Try GPT-Live in a saved Desktop chat with your Hermes Codex sign-in. The
