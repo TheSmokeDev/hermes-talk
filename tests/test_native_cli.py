@@ -20,7 +20,7 @@ def test_live_voice_mode_overrides_legacy_provider_without_changing_its_setting(
     monkeypatch.setattr(talk_live_config, "resolve_live_auth", lambda **kw: credential)
     monkeypatch.setattr(talk_live_realtime, "LiveRealtimeSession", lambda **kw: kw)
     pick = talk_cli.resolve_provider_lane()
-    assert pick.provider == "live" and pick.auth is credential and pick.model == "gpt-live-1"
+    assert pick.provider == "live" and pick.auth is credential and pick.model == "gpt-live-1.2"
     session = talk_cli._realtime_session(pick.auth)
     assert session["config"].auth_mode == "api" and session["auth"] is credential
     assert talk_cli.talk_config.talk_provider() == "gemini"

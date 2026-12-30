@@ -12,6 +12,7 @@ import fixture_data
 import pytest
 import wallclock
 
+import talk_config
 import talk_transcript
 
 
@@ -624,6 +625,34 @@ def _finished_capture(tmp_path, seed: str):
     capture.append_turn("assistant", _long_turn(seed + " assistant"))
     capture.finish()
     return capture
+
+
+def _set_background_review(monkeypatch, enabled) -> None:
+    config = {"auxiliary": {"background_review": {"enabled": enabled}}}
+    monkeypatch.setattr(talk_config, "_host_config", lambda: config)
+
+
+def test_no_transcript_is_written_while_host_reviews_are_off(tmp_path, monkeypatch):
+    _set_background_review(monkeypatch, False)
+
+    _finished_capture(tmp_path, "reviews off")
+
+    assert not (tmp_path / "state").exists()
+
+
+def test_sweep_leaves_transcripts_alone_until_host_reviews_are_back_on(tmp_path, monkeypatch):
+    capture = _finished_capture(tmp_path, "saved before the switch")
+    reviewed = []
+
+    _set_background_review(monkeypatch, False)
+    talk_transcript.sweep_transcripts(tmp_path, run_agent=reviewed.append)
+    assert not reviewed
+    assert capture.path.is_file()
+
+    _set_background_review(monkeypatch, True)
+    talk_transcript.sweep_transcripts(tmp_path, run_agent=reviewed.append)
+    assert len(reviewed) == 1
+    assert not capture.path.exists()
 
 
 @pytest.fixture

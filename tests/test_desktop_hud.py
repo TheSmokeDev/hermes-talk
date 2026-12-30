@@ -324,7 +324,7 @@ const target={target_id:'target-a',peer_id:'local',profile:owner.profile,
   session_id:owner.storedSessionId};
 host.rest=async(path,options)=>{
   calls.push({path,options});
-  if(path==='/status') return {configured:true,voiceMode:'native',source:'api'};
+  if(path==='/desktop/status') return {configured:true,voiceMode:'native',source:'api'};
   if(path==='/targets') return {ok:true,targets:[target]};
   if(path==='/session') return {voiceMode:'native',offerUrl:'https://fixture.invalid/offer',
     clientSecret:'fixture',task:{...target,tab_id:options.body.task.tab_id,
@@ -682,7 +682,7 @@ let tree=render(registered[0].render(),'composer'); flushEffects();
 find(tree,node=>node.type==='popover').props.onOpenChange(true);
 tree=render(registered[0].render(),'composer'); flushEffects(); await tick();
 tree=render(registered[0].render(),'composer'); flushEffects();
-assert(calls.some(row=>row.path==='/status'),'the panel asked the host');
+assert(calls.some(row=>row.path==='/desktop/status'),'the panel asked the host');
 assert(text(tree).includes('This Hermes Desktop cannot send TALK_DASHBOARD_TOKEN'),
   'the panel names the token this lane cannot present');
 assert(text(tree).includes('Unset it for local Desktop use'));

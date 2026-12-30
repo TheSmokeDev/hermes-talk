@@ -327,3 +327,31 @@ def test_turn_detection_defaults_and_eagerness_are_resolved_at_call_time(monkeyp
         monkeypatch.setenv("TALK_SEMANTIC_EAGERNESS", invalid)
         with pytest.raises(talk_config.TalkConfigError, match="TALK_SEMANTIC_EAGERNESS"):
             talk_config.turn_detection("openai")
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        (None, True),
+        ({}, True),
+        ({"auxiliary": None}, True),
+        ({"auxiliary": {"background_review": {}}}, True),
+        ({"auxiliary": {"background_review": {"enabled": True}}}, True),
+        ({"auxiliary": {"background_review": {"enabled": "on"}}}, True),
+        ({"auxiliary": {"background_review": {"enabled": False}}}, False),
+        ({"auxiliary": {"background_review": {"enabled": "off"}}}, False),
+    ],
+)
+def test_background_review_follows_the_host_switch(monkeypatch, config, expected):
+    monkeypatch.setattr(talk_config, "_host_config", lambda: config)
+
+    assert talk_config.background_review_enabled() is expected
+
+
+def test_background_review_stays_on_when_the_host_config_is_unreadable(monkeypatch):
+    def broken():
+        raise ValueError("bad yaml")
+
+    monkeypatch.setattr(talk_config, "_host_config", broken)
+
+    assert talk_config.background_review_enabled() is True
