@@ -525,10 +525,20 @@ select `pcm16`. This is a request, not a resampler: raw PCM has no rate
 header. Check the endpoint's contract before using it, or use `wav` to
 validate the rate on receipt.
 
-Example: for OmniRoute's Fish Audio adapter, use `wav` and
-`TALK_CASCADE_OPENAI_RATE_FIELD=provider_options.fishaudio.sample_rate`.
-Verify the WAV first; `pcm` allows streaming once the rate is confirmed.
-The gateway's native Fish adapter does not accept the `pcm16` alias.
+**Compatibility check (OmniRoute → Fish Audio, `fishaudio/s3-pro-free`).**
+On this OpenAI-compatible `/v1/audio/speech` endpoint, set
+`TALK_CASCADE_OPENAI_RATE_FIELD=provider_options.fishaudio.sample_rate`
+to request 24 kHz. Keep the same model and voice for both checks.
+
+| `TALK_CASCADE_OPENAI_FORMAT` | Rate field | Observed result |
+|---|---|---|
+| `wav` | Unset | 44,100 Hz mono; not a Talk-compatible rate. |
+| `wav` | Set as above | 24,000 Hz mono, signed 16-bit; accepted by Talk. |
+| `pcm` | Set as above | Streamed audio. Check `wav` first: raw PCM has no rate header. |
+
+Use `pcm`, not `pcm16`, on this adapter. The `pcm16` request spelling
+was tested against a scripted endpoint only; no live server is claimed
+for that alias. These checks exercised TTS, not a live Discord call.
 
 `hermes talk doctor` checks these offline. On failure, the answer stays
 text-only and the receipt names only the HTTP status.
