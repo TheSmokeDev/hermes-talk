@@ -13,6 +13,10 @@ named rather than smoothed.
 
 ## [Unreleased]
 
+### Added
+- Experimental Discord auto-follow for allowlisted private rooms: enter to
+  start Talk, leave to end it. Off by default. Contributed by @Wendy-Nam.
+
 ## [0.26.0] — 2026-12-28
 
 Try GPT-Live in a saved Desktop chat with your Hermes Codex sign-in. The

@@ -26,6 +26,7 @@ try:
         talk_core_provider,
         talk_core_realtime,
         talk_discord,
+        talk_discord_follow,
         talk_host,
         talk_lifecycle,
         talk_progress,
@@ -40,6 +41,7 @@ except ImportError:  # pragma: no cover - flat-module fallback (pip -e install)
     import talk_core_provider
     import talk_core_realtime
     import talk_discord
+    import talk_discord_follow
     import talk_host
     import talk_lifecycle
     import talk_progress
@@ -493,6 +495,12 @@ def register(ctx) -> None:
     )
 
     _register_talk_command(ctx)
+    register_platform = getattr(ctx, "register_platform_handler", None)
+    if callable(register_platform):
+        try:
+            register_platform("discord", talk_discord_follow.install)
+        except Exception as exc:  # noqa: BLE001 - optional surface; no host details
+            logger.warning("Discord auto-follow unavailable (%s)", type(exc).__name__)
 
     _attempt_registration(
         ctx,
